@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#f7f7f4" />
+    <title>SUPER NORMAL JUDGE</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="site-header">
+        <button class="wordmark" data-nav="input" aria-label="入力画面へ">
+          <span>SUPER NORMAL</span><span>JUDGE</span>
+        </button>
+        <nav aria-label="メインナビゲーション">
+          <button data-nav="input">JUDGE</button>
+          <button data-nav="history">HISTORY</button>
+          <button data-nav="about">ABOUT</button>
+        </nav>
+      </header>
+
+      <main id="app" tabindex="-1"></main>
+
+      <footer>
+        <span>SUPER NORMAL JUDGE</span>
+        <span>by Alma Structure</span>
+      </footer>
+    </div>
+
+    <template id="car-template">
+      <img class="hot-hatch" src="assets/super-normal.svg" alt="SUPER NORMAL JUDGEの車両シンボル" />
+    </template>
+
+    <script type="module" src="app.js"></script>
+  </body>
+</html>
