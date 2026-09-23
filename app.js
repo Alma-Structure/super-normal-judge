@@ -187,7 +187,7 @@ function renderHistory() {
   }).join('')}</div>` : '<p class="empty">まだ判定履歴はありません。</p>';
   app.innerHTML = `<section class="screen">
     <div class="section-head"><div><p class="eyebrow">Local archive</p><h1>HISTORY</h1></div>
-    <p class="local-note">この端末にのみ保存されています。アカウントやクラウド同期は使用しません。</p></div>
+    <p class="local-note">この端末にのみ保存されています。<br>アカウントやクラウド同期は使用しません。</p></div>
     ${list}
     ${history.length ? '<p style="margin-top:28px;text-align:right"><button class="danger-link" id="clear-history">履歴をすべて削除</button></p>' : ''}
   </section>`;
