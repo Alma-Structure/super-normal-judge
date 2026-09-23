@@ -227,7 +227,7 @@ async function drawShareCard(result) {
   ctx.strokeStyle = '#cfcfc9'; ctx.lineWidth = 2; ctx.strokeRect(45, 45, 990, 1260);
   // Match the result screen's em-based tracking at the card's font sizes.
   ctx.letterSpacing = `${56 * -0.04}px`;
-  ctx.fillStyle = '#151515'; ctx.font = '800 56px Arial'; ctx.fillText('SUPER NORMAL', 90, 130); ctx.fillText('JUDGE', 90, 188);
+  ctx.fillStyle = '#151515'; ctx.font = '800 56px Arial'; ctx.fillText('SUPER NORMAL', 90, 130); ctx.fillText('JUDGE', 90, 130 + 56 * 0.9);
   ctx.letterSpacing = '0px';
   ctx.font = '700 31px Arial'; ctx.fillText(result.input.part.slice(0, 34), 90, 335);
   ctx.font = '400 25px Arial'; ctx.fillStyle = '#6d6d68'; ctx.fillText(result.input.vehicle.slice(0, 45), 90, 380);
