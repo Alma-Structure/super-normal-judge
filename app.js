@@ -244,7 +244,6 @@ async function drawShareCard(result) {
   ctx.font = `800 ${scoreFontSize * percentScale}px Arial`;
   ctx.letterSpacing = '0px';
   ctx.fillText('%', percentX, 805);
-  ctx.letterSpacing = '0px';
   const symbol = new Image();
   symbol.src = 'assets/super-normal.svg';
   await symbol.decode();
