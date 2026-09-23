@@ -240,9 +240,9 @@ async function drawShareCard(result) {
   ctx.letterSpacing = `${scoreFontSize * -0.09}px`;
   const scoreText = String(result.score);
   ctx.fillText(scoreText, 80, 805);
-  const percentX = 80 + ctx.measureText(scoreText).width;
+  const percentX = 80 + ctx.measureText(scoreText).width + 8;
   ctx.font = `800 ${scoreFontSize * percentScale}px Arial`;
-  ctx.letterSpacing = `${scoreFontSize * percentScale * -0.04}px`;
+  ctx.letterSpacing = '0px';
   ctx.fillText('%', percentX, 805);
   ctx.letterSpacing = '0px';
   const symbol = new Image();
