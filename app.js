@@ -225,19 +225,26 @@ async function drawShareCard(result) {
   const verdict = verdicts[result.verdict];
   ctx.fillStyle = '#f7f7f4'; ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.strokeStyle = '#cfcfc9'; ctx.lineWidth = 2; ctx.strokeRect(45, 45, 990, 1260);
+  // Match the result screen's em-based tracking at the card's font sizes.
+  ctx.letterSpacing = `${56 * -0.04}px`;
   ctx.fillStyle = '#151515'; ctx.font = '800 56px Arial'; ctx.fillText('SUPER NORMAL', 90, 130); ctx.fillText('JUDGE', 90, 188);
+  ctx.letterSpacing = '0px';
   ctx.font = '700 31px Arial'; ctx.fillText(result.input.part.slice(0, 34), 90, 335);
   ctx.font = '400 25px Arial'; ctx.fillStyle = '#6d6d68'; ctx.fillText(result.input.vehicle.slice(0, 45), 90, 380);
+  ctx.letterSpacing = `${78 * -0.07}px`;
   ctx.fillStyle = verdict.color; ctx.font = '800 78px Arial'; ctx.fillText(verdict.label, 90, 570);
   const scoreFontSize = 220;
   const percentScale = 0.65;
   ctx.fillStyle = '#151515';
   ctx.font = `800 ${scoreFontSize}px Arial`;
+  ctx.letterSpacing = `${scoreFontSize * -0.09}px`;
   const scoreText = String(result.score);
   ctx.fillText(scoreText, 80, 805);
-  const percentX = 80 + ctx.measureText(scoreText).width + 8;
+  const percentX = 80 + ctx.measureText(scoreText).width;
   ctx.font = `800 ${scoreFontSize * percentScale}px Arial`;
+  ctx.letterSpacing = `${scoreFontSize * percentScale * -0.04}px`;
   ctx.fillText('%', percentX, 805);
+  ctx.letterSpacing = '0px';
   const symbol = new Image();
   symbol.src = 'assets/super-normal.svg';
   await symbol.decode();
