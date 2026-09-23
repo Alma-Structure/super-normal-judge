@@ -63,7 +63,7 @@ input:focus, textarea:focus { border-color: #111; box-shadow: 0 1px #111; }
 .result-top { display: grid; grid-template-columns: 1fr auto; gap: 32px; align-items: end; border-bottom: 1px solid var(--line); padding-bottom: 42px; }
 .result-title { color: var(--accent); font-size: clamp(48px, 9vw, 112px); line-height: .86; }
 .result-score { font-size: clamp(80px, 14vw, 170px); font-weight: 800; line-height: .72; letter-spacing: -.09em; }
-.result-score span { margin-left: 8px; font-size: .65em; letter-spacing: -.04em; }
+.result-score span { margin-left: 6px; font-size: .65em; letter-spacing: -.04em; }
 .result-details { display: grid; grid-template-columns: .9fr 1.1fr; gap: clamp(40px, 8vw, 100px); padding-top: 50px; }
 .summary { font-size: clamp(20px, 2.3vw, 30px); line-height: 1.55; letter-spacing: -.02em; }
 .meta { margin-top: 36px; font-size: 12px; line-height: 1.8; color: var(--muted); }
