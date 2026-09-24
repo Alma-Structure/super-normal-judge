@@ -102,9 +102,9 @@ function renderInput() {
       </div>
       <form id="judge-form" class="form-grid">
         <div class="field full"><label for="vehicle">車両 *</label><input id="vehicle" name="vehicle" required placeholder="スズキ スイフトスポーツ ZC33S"></div>
-        <div class="field full"><label for="usage">主な用途 <span class="optional">OPTIONAL</span></label><input id="usage" name="usage" placeholder="普段乗り、ドライブ、たまにオートテスト"></div>
+        <div class="field full"><label for="usage">主な用途 *</label><input id="usage" name="usage" required placeholder="普段乗り、ドライブ、たまにオートテスト"></div>
         <div class="field"><label for="part">付けたいパーツ *</label><input id="part" name="part" required placeholder="感度MAX"></div>
-        <div class="field"><label for="url">製品URL <span class="optional">OPTIONAL / 保存のみ</span></label><input id="url" name="url" type="url" placeholder="https://example.com/product"></div>
+        <div class="field"><label for="partDescription">パーツの説明 *</label><textarea id="partDescription" name="partDescription" required placeholder="どんなパーツですか？ 仕様や特徴を教えてください。"></textarea></div>
         <div class="field full"><label for="intent">なぜ付けたい？ *</label><textarea id="intent" name="intent" required placeholder="ブリッピング時などのアクセル応答を改善したい。パワーアップは求めていない。"></textarea></div>
         <div class="form-actions"><button class="primary" type="submit">JUDGE THIS →</button></div>
       </form>

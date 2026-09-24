@@ -18,7 +18,7 @@ The idea is to consider the context: which car, which part, how the car is used,
 
 ## Features
 
-- A simple input form for the vehicle, intended part, and reason for the modification, with optional usage and product URL fields.
+- A single-column input form with five required fields: vehicle, main usage, intended part, part description, and reason for the modification.
 - A minimal JUDGING screen followed by one of three verdicts: **SUPER NORMAL**, **BORDERLINE**, or **NOT SUPER NORMAL**.
 - A prominent score and short explanation, with four evaluation factors: **Original character**, **Daily usability**, **Performance balance**, and **Overall integration**. Higher scores indicate closer alignment with SUPER NORMAL.
 - Tap-to-open Japanese explanations for each evaluation factor, suitable for touch screens.
@@ -43,7 +43,7 @@ Open [http://127.0.0.1:4173](http://127.0.0.1:4173) in a modern browser. Use HTT
 
 `judgeModification(input)` in `app.js` is the asynchronous judgment interface. It returns an internal result object containing `verdict`, `score`, `summary`, and a `factors` array. The UI renders factors from that array, so their names and number can change later.
 
-The current mock selects a fixed result by matching keywords in the vehicle, part, and intent fields. For example, an intent containing `応答` produces SUPER NORMAL (87%), while `直管` produces NOT SUPER NORMAL (29%). If neither keyword group matches, the result is BORDERLINE (64%). The NOT SUPER NORMAL keyword group takes precedence when both groups match. The usage and product URL fields are saved but do not influence the current mock.
+The current mock selects a fixed result by matching keywords in the vehicle, part, and intent fields. For example, an intent containing `応答` produces SUPER NORMAL (87%), while `直管` produces NOT SUPER NORMAL (29%). If neither keyword group matches, the result is BORDERLINE (64%). The NOT SUPER NORMAL keyword group takes precedence when both groups match. The usage and part description fields are saved but do not influence the current mock.
 
 This interface is intended to support a future Jev integration; no Jev response format is assumed or implemented.
 
@@ -51,7 +51,7 @@ This interface is intended to support a future Jev integration; no Jev response 
 
 Judgment history is stored in this browser's `localStorage`. There are no accounts, logins, server-side history databases, or cloud synchronization. History is specific to the browser and site origin; clearing browser storage removes it.
 
-Product URLs are saved only. The application does not fetch product pages or send inputs to an AI service. Sharing a card is an explicit user action and includes the vehicle and part names shown on the card.
+The application does not fetch product pages or send inputs to an AI service. Sharing a card is an explicit user action and includes the vehicle and part names shown on the card.
 
 ## License
 

@@ -35,7 +35,7 @@ h1 { max-width: 770px; margin-bottom: 24px; font-size: clamp(44px, 8vw, 98px); l
 .input-layout { display: grid; grid-template-columns: minmax(0, .8fr) minmax(380px, 1.2fr); gap: clamp(48px, 9vw, 120px); align-items: start; }
 .intro-lockup { position: sticky; top: 48px; }
 .intro-lockup .hot-hatch { width: min(280px, 75%); margin-top: 45px; }
-.form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px 20px; }
+.form-grid { display: grid; grid-template-columns: 1fr; gap: 24px 20px; }
 .field { display: flex; flex-direction: column; gap: 9px; }
 .field.full { grid-column: 1 / -1; }
 label { font-size: 13px; font-weight: 700; }
