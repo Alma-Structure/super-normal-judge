@@ -39,6 +39,14 @@ python3 -m http.server 4173 --bind 127.0.0.1
 
 Open [http://127.0.0.1:4173](http://127.0.0.1:4173) in a modern browser. Use HTTP rather than opening `index.html` directly, since the application uses a JavaScript module. No API keys or dependency installation are required.
 
+## Worker scaffold
+
+An independent Cloudflare Worker lives in [`worker/`](worker/README.md), with
+its own npm dependencies and Wrangler configuration. It currently exposes
+only a health endpoint and is not connected to the UI. The static prototype
+still requires no dependency installation. See the Worker README for setup
+and validation commands.
+
 ## Mock judgments
 
 `judgeModification(input)` in `app.js` is the asynchronous judgment interface. It returns an internal result object containing `verdict`, `score`, `summary`, and a `factors` array. The UI renders factors from that array, so their names and number can change later.
