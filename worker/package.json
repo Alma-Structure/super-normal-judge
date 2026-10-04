@@ -5,6 +5,7 @@
   "type": "module",
   "engines": { "node": ">=22" },
   "scripts": {
+    "test": "node --test",
     "dev": "wrangler dev --local --ip 127.0.0.1",
     "check": "wrangler deploy --dry-run",
     "deploy": "wrangler deploy"

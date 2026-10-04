@@ -43,7 +43,7 @@ Open [http://127.0.0.1:4173](http://127.0.0.1:4173) in a modern browser. Use HTT
 
 An independent Cloudflare Worker lives in [`worker/`](worker/README.md), with
 its own npm dependencies and Wrangler configuration. It currently exposes
-only a fixed-response `POST /api/judge` endpoint and is not connected to the UI. The static prototype
+a Jev-backed `POST /api/judge` endpoint and is not connected to the UI. The static prototype
 still requires no dependency installation. See the Worker README for setup
 and validation commands.
 
@@ -53,13 +53,13 @@ and validation commands.
 
 The current mock selects a fixed result by matching keywords in the vehicle, part, and intent fields. For example, an intent containing `応答` produces SUPER NORMAL (87%), while `直管` produces NOT SUPER NORMAL (29%). If neither keyword group matches, the result is BORDERLINE (64%). The NOT SUPER NORMAL keyword group takes precedence when both groups match. The usage and part description fields are saved but do not influence the current mock.
 
-This interface is intended to support a future Jev integration; no Jev response format is assumed or implemented.
+This UI interface remains independent of the Worker; mapping Jev results to the UI is not implemented yet.
 
 ## Storage and privacy
 
 Judgment history is stored in this browser's `localStorage`. There are no accounts, logins, server-side history databases, or cloud synchronization. History is specific to the browser and site origin; clearing browser storage removes it.
 
-The application does not fetch product pages or send inputs to an AI service. Sharing a card is an explicit user action and includes the vehicle and part names shown on the card.
+The static UI does not fetch product pages or send inputs to an AI service. Direct requests to the separate Worker send the five input fields to TypeSafe AI for evaluation. Sharing a card is an explicit user action and includes the vehicle and part names shown on the card.
 
 ## License
 
