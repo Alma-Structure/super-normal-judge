@@ -64,7 +64,7 @@ function renderInput(input = {}, error = '') {
         <div class="field"><label for="part">付けたいパーツ *</label><input id="part" name="part" required placeholder="感度MAX"></div>
         <div class="field"><label for="partDescription">パーツの説明 *</label><textarea id="partDescription" name="partDescription" required placeholder="どんなパーツですか？ 仕様や特徴を教えてください。"></textarea></div>
         <div class="field full"><label for="intent">なぜ付けたい？ *</label><textarea id="intent" name="intent" required placeholder="ブリッピング時などのアクセル応答を改善したい。パワーアップは求めていない。"></textarea></div>
-        <p class="form-note">入力内容は判定のためTypeSafe AIへ送信されます。現在、実判定の履歴保存・シェアは未対応です。</p>
+        <p class="form-note">入力内容は判定のためTypeSafe AIへ、入力内容と判定結果はコメント生成のためOpenAIへ送信されます。現在、実判定の履歴保存・シェアは未対応です。</p>
         ${error ? `<p class="form-error" role="alert" tabindex="-1">${escapeHtml(error)}</p>` : ''}
         <div class="form-actions"><button class="primary" type="submit">JUDGE THIS →</button></div>
       </form>
@@ -108,7 +108,7 @@ function renderJudging() {
     <h1>JUDGING...</h1>
     <div class="loading-line" aria-hidden="true"></div>
     ${carSvg()}
-    <p class="status" role="status">車両・用途・変更意図を照合しています</p>
+    <p class="status" role="status">判定・コメントを生成しています</p>
   </div></section>`;
 }
 
@@ -132,7 +132,7 @@ function renderResult(result) {
     </div>
     <div class="result-details">
       <div>
-        ${live ? '<p class="form-note">4軸を等しい重みで集計しています。<br>判定ラベル・判定理由は未対応です。</p>' : `<p class="summary">${escapeHtml(result.summary)}</p>`}
+        ${live ? renderExplanation(result.explanation) : `<p class="summary">${escapeHtml(result.summary)}</p>`}
         <p class="meta">${escapeHtml(result.input.vehicle)}<br>${escapeHtml(result.input.part)}${result.input.usage ? `<br>${escapeHtml(result.input.usage)}` : ''}</p>
       </div>
       <div>
@@ -143,6 +143,17 @@ function renderResult(result) {
     </div>
   </section>`;
   document.querySelector('#share-button')?.addEventListener('click', () => openShare(result));
+}
+
+function renderExplanation(explanation) {
+  const completed = explanation?.status === 'completed' && typeof explanation.comment === 'string';
+  return `<section class="judgment-comment" aria-labelledby="comment-title">
+    <h2 class="eyebrow" id="comment-title">判定コメント</h2>
+    ${completed ? `<p class="comment-body">${escapeHtml(explanation.comment)}</p>` : '<p class="form-note" role="status">判定コメントを生成できませんでした。スコアと4軸の判定結果は表示しています。</p>'}
+  </section>${completed && explanation.input_assessment?.has_caution === true ? `<section class="input-assessment" aria-labelledby="assessment-title">
+    <h2 class="eyebrow" id="assessment-title">入力情報についての注意</h2>
+    <p class="comment-body">${escapeHtml(explanation.input_assessment.note)}</p>
+  </section>` : ''}`;
 }
 
 function readHistory() {
@@ -184,7 +195,7 @@ function renderAbout() {
       <p>パーツそのものの絶対評価ではありません。どの車に、何を、どんな用途と意図で装着するのか。その文脈から考えます。</p>
       <ul><li>日常性を大きく損なわないこと</li><li>車本来の性格を変えすぎないこと</li><li>変化や絶対性能だけを目的としないこと</li><li>用途と変更する意図に無理がないこと</li></ul>
       <p class="disclaimer">判定は絶対的な正解ではありません。<br>最後に決めるのは、あなたです。</p>
-      <p>入力内容は判定のためTypeSafe AIへ送信されます。現在、実判定の履歴保存・シェアは未対応です。過去のモック履歴はこのブラウザ内にのみ保存されています。アカウント登録やクラウド同期は行いません。</p>
+      <p>入力内容は判定のためTypeSafe AIへ、入力内容と判定結果はコメント生成のためOpenAIへ送信されます。現在、実判定の履歴保存・シェアは未対応です。過去のモック履歴はこのブラウザ内にのみ保存されています。アカウント登録やクラウド同期は行いません。</p>
     </div>
   </section>`;
 }

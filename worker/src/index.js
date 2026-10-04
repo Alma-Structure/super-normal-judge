@@ -1,4 +1,5 @@
 import { questions } from './questions.js';
+import { generateExplanation } from './openai.js';
 
 const requiredFields = ['vehicle', 'usage', 'part', 'partDescription', 'intent'];
 
@@ -53,9 +54,10 @@ export default {
         return Response.json({ error: 'Jev API request failed' }, { status: 502 });
       }
 
-      // Return Jev's JSON unchanged; never forward upstream headers or error bodies.
+      // Preserve Jev's fields; add the independently generated explanation.
       const result = await upstream.json();
-      return Response.json(result);
+      const explanation = await generateExplanation(input, result, env);
+      return Response.json({ ...result, explanation });
     } catch (error) {
       const timedOut = error?.name === 'TimeoutError' || error?.name === 'AbortError';
       return Response.json(

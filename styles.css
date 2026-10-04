@@ -69,6 +69,8 @@ button:disabled { opacity: .45; cursor: wait; }
 .result-score span { margin-left: 6px; font-size: .65em; letter-spacing: -.04em; }
 .result-details { display: grid; grid-template-columns: .9fr 1.1fr; gap: clamp(40px, 8vw, 100px); padding-top: 50px; }
 .summary { font-size: clamp(20px, 2.3vw, 30px); line-height: 1.55; letter-spacing: -.02em; }
+.comment-body { font-size: 15px; line-height: 1.9; white-space: pre-wrap; overflow-wrap: anywhere; }
+.input-assessment { margin-top: 28px; padding-top: 24px; border-top: 1px solid var(--line); color: var(--muted); }
 .meta { margin-top: 36px; font-size: 12px; line-height: 1.8; color: var(--muted); }
 .factors { border-top: 1px solid #111; }
 .factor { position: relative; display: grid; grid-template-columns: minmax(145px, 1fr) minmax(100px, 1.25fr) 42px; align-items: center; gap: 18px; padding: 12px 0; border-bottom: 1px solid var(--line); font-size: 12px; }

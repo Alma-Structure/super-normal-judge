@@ -25,7 +25,7 @@ createServer(async (request, response) => {
         headers: { 'Content-Type': 'application/json' },
         body: ['GET', 'HEAD'].includes(request.method) ? undefined : Buffer.concat(chunks),
         redirect: 'manual',
-        signal: AbortSignal.timeout(35000)
+        signal: AbortSignal.timeout(65000)
       });
       response.writeHead(upstream.status, { 'Content-Type': 'application/json' });
       response.end(await upstream.text());

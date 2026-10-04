@@ -31,7 +31,7 @@ export async function judgeModification(input) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(input),
-      signal: AbortSignal.timeout(40000)
+      signal: AbortSignal.timeout(70000)
     });
   } catch {
     throw new Error('判定サービスに接続できませんでした。接続とローカルサーバーの起動を確認してください。');
@@ -45,5 +45,5 @@ export async function judgeModification(input) {
   try { data = await response.json(); } catch {
     throw new Error('判定結果を読み取れませんでした。もう一度お試しください。');
   }
-  return mapJevResult(data);
+  return { ...mapJevResult(data), explanation: data.explanation };
 }

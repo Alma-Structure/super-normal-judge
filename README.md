@@ -10,7 +10,7 @@ This project judges whether a vehicle modification preserves the original charac
 
 The idea is to consider the context: which car, which part, how the car is used, and why the owner wants to make the change. It is not an absolute rating of the part itself.
 
-**Stage 2 connects the UI to Jev through a local Cloudflare Worker.** The screenshots below are from the earlier mock prototype, not current live assessments or recommendations about the products shown. Live results use a neutral RESULT heading; verdict thresholds and generated explanations are not implemented.
+**Phase 3 adds OpenAI-generated comments after Jev evaluation through a local Cloudflare Worker.** The screenshots below are from the earlier mock prototype, not current live assessments or recommendations about the products shown. Live results use a neutral RESULT heading; verdict thresholds are not implemented.
 
 ![SUPER NORMAL mock result with a score of 87 percent](docs/screenshots/screenshot-judge-super-normal.png)
 
@@ -20,7 +20,8 @@ The idea is to consider the context: which car, which part, how the car is used,
 
 - A single-column input form with five required fields: vehicle, main usage, intended part, part description, and reason for the modification.
 - A minimal JUDGING screen, with duplicate submission prevention and recoverable errors that retain form inputs.
-- A prominent SUPER NORMAL percentage and four live evaluation factors: **Original character**, **Daily usability**, **Performance balance**, and **Overall integration**. No verdict label or generated explanation is assigned.
+- A prominent SUPER NORMAL percentage and four live evaluation factors: **Original character**, **Daily usability**, **Performance balance**, and **Overall integration**. No verdict label is assigned.
+- Japanese comments from OpenAI after Jev completes, with input cautions shown only when relevant. Comment generation never changes the scores; if it fails, the scores remain available.
 - Tap-to-open Japanese explanations for each evaluation factor, suitable for touch screens.
 - Existing local mock history can still be viewed and deleted, explicitly marked as mock data. Live results are not saved to history or connected to share cards in this stage.
 - A responsive, minimal interface with a shared SVG car symbol and Japanese explanatory text.
@@ -56,14 +57,34 @@ and validation commands.
 
 ## Live score mapping
 
-`judgeModification(input)` in `judge-api.mjs` sends the five required fields to `/api/judge`. `mapJevResult` reads `answers[id].score` for the four fixed question IDs and validates finite numbers in the range 0–3. The Worker continues to return Jev JSON unchanged.
+`judgeModification(input)` in `judge-api.mjs` sends the five required fields to `/api/judge`. `mapJevResult` reads `answers[id].score` for the four fixed question IDs and validates finite numbers in the range 0–3. The Worker preserves Jev's fields and adds a separate `explanation` object.
 
-Each factor retains `rawScore` (0–3) separately from its rounded display `score` (0–100). The overall percentage is `Math.round(sum(rawScore) / 12 * 100)`, computed before rounding the factors. All four axes have equal weight; confidence does not affect the calculation. No mock fallback, verdict threshold, or explanation generation is used.
+Each factor retains `rawScore` (0–3) separately from its rounded display `score` (0–100). The overall percentage is `Math.round(sum(rawScore) / 12 * 100)`, computed before rounding the factors. All four axes have equal weight; confidence does not affect the calculation. No mock fallback or verdict threshold is used. The same formula provides the confirmed percentage to OpenAI; OpenAI does not supply or modify any score.
+
+## Judgment comments
+
+The Worker uses the Responses API with `gpt-6-luna`, `reasoning.effort: "low"`,
+and strict JSON Schema via `text.format`. The approved prompt in
+`worker/src/openai-prompt.js` is sent unchanged as `instructions`; the five
+original input fields, four Jev answers and percentage are separate user-message
+data. No hosted tools or external searches are enabled. `store: false` is set.
+
+Successful `explanation` data contains `status: "completed"`, `comment`, and
+`input_assessment: { has_caution, note }`. Only a true `has_caution` displays the
+caution section. Missing credentials, upstream failures, timeout, refusal,
+incomplete output or malformed structured data produce only
+`explanation: { status: "unavailable" }`; successful Jev data still returns HTTP
+200 and renders normally. Raw OpenAI errors are never forwarded.
+
+Local `.dev.vars` must contain both `TYPESAFE_API_KEY` and `OPENAI_API_KEY`.
+The two sequential calls each have a 30-second timeout; the local proxy and
+browser allow 65 and 70 seconds respectively so an OpenAI timeout can return
+the Jev result instead of causing an early browser timeout.
 
 Run automated checks from the repository root:
 
 ```sh
-node --test tests/judge-api.test.mjs
+node --test tests/*.test.mjs
 npm --prefix worker test
 ```
 
@@ -73,7 +94,7 @@ Tests cover mapping (including the 84% example), score validation, request shape
 
 Only earlier mock judgment history remains in this browser's `localStorage`. New live results are held in memory and are not saved. There are no accounts, logins, server-side history databases, or cloud synchronization. Mock history is specific to the browser and site origin; clearing browser storage removes it.
 
-The UI sends the five input fields through the Worker to TypeSafe AI for evaluation. Product pages are not fetched. The API key stays in the Worker environment and is never sent to the browser. Live share cards are not connected; the older mock share implementation is retained only for mock history.
+The UI sends the five input fields through the Worker to TypeSafe AI for evaluation. The Worker then sends those original inputs and Jev results to OpenAI for comments. Both services may incur API usage charges. Product pages are not fetched. API keys stay in the Worker environment and are never sent to the browser. Live share cards are not connected; the older mock share implementation is retained only for mock history.
 
 ## License
 

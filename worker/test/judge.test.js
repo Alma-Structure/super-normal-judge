@@ -47,7 +47,7 @@ test('sends approved payload and passes JSON through', async () => {
   try {
     const result = await worker.fetch(request(), env);
     assert.equal(result.status, 200);
-    assert.deepEqual(await result.json(), data);
+    assert.deepEqual(await result.json(), { ...data, explanation: { status: 'unavailable' } });
   } finally { upstream.mock.restore(); }
 });
 

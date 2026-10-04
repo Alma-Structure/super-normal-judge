@@ -36,6 +36,16 @@ test('POST relative endpoint and handle HTTP, JSON and network errors', async ()
   });
   try {
     assert.equal((await judgeModification(input)).score, 84);
+    for (const explanation of [
+      { status: 'completed', comment: '説明', input_assessment: { has_caution: true, note: '注意' } },
+      { status: 'completed', comment: '説明', input_assessment: { has_caution: false, note: '' } },
+      { status: 'unavailable' }
+    ]) {
+      upstream.mock.mockImplementation(async () => Response.json({ ...response(), explanation }));
+      const result = await judgeModification(input);
+      assert.equal(result.score, 84);
+      assert.deepEqual(result.explanation, explanation);
+    }
     for (const status of [400, 500, 502, 504]) {
       upstream.mock.mockImplementation(async () => new Response('private upstream error', { status }));
       await assert.rejects(judgeModification(input), error => !error.message.includes('private'));
