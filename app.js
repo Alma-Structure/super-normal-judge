@@ -29,6 +29,12 @@ const factorExplanations = {
 };
 
 let judging = false;
+function getVerdict(result) {
+  if (result.source !== 'jev' && verdicts[result.verdict]) return verdicts[result.verdict];
+  // Use the already-rounded displayed percentage; do not recalculate Jev scores.
+  return verdicts[result.score >= 80 ? 'SUPER_NORMAL' : result.score >= 60 ? 'BORDERLINE' : 'NOT_SUPER_NORMAL'];
+}
+
 const carSvg = () => document.querySelector('#car-template').innerHTML;
 const escapeHtml = (value = '') => String(value).replace(/[&<>'"]/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[char]));
 
@@ -41,7 +47,7 @@ function setActiveNav(view) {
 function navigate(view, data) {
   if (judging) return;
   setActiveNav(view);
-  if (view === 'input') renderInput();
+  if (view === 'input') renderInput(data);
   if (view === 'history') renderHistory();
   if (view === 'about') renderAbout();
   if (view === 'result' && data) renderResult(data);
@@ -64,14 +70,14 @@ function renderInput(input = {}, error = '') {
         <div class="field"><label for="part">付けたいパーツ *</label><input id="part" name="part" required placeholder="感度MAX"></div>
         <div class="field"><label for="partDescription">パーツの説明 *</label><textarea id="partDescription" name="partDescription" required placeholder="どんなパーツですか？ 仕様や特徴を教えてください。"></textarea></div>
         <div class="field full"><label for="intent">なぜ付けたい？ *</label><textarea id="intent" name="intent" required placeholder="ブリッピング時などのアクセル応答を改善したい。パワーアップは求めていない。"></textarea></div>
-        <p class="form-note">入力内容は判定のためTypeSafe AIへ、入力内容と判定結果はコメント生成のためOpenAIへ送信されます。現在、実判定の履歴保存・シェアは未対応です。</p>
+        <p class="form-note">入力内容は判定のためTypeSafe AIへ、入力内容と判定結果はコメント生成のためOpenAIへ送信されます。判定履歴はこの端末に保存されます。</p>
         ${error ? `<p class="form-error" role="alert" tabindex="-1">${escapeHtml(error)}</p>` : ''}
         <div class="form-actions"><button class="primary" type="submit">JUDGE THIS →</button></div>
       </form>
     </section>`;
   const form = document.querySelector('#judge-form');
-  for (const [name, value] of Object.entries(input)) {
-    if (form.elements.namedItem(name)) form.elements.namedItem(name).value = value;
+  for (const name of ['vehicle', 'usage', 'part', 'partDescription', 'intent']) {
+    if (typeof input[name] === 'string') form.elements.namedItem(name).value = input[name];
   }
   form.addEventListener('submit', handleSubmit);
   document.querySelector('.form-error')?.focus();
@@ -90,8 +96,10 @@ async function handleSubmit(event) {
   renderJudging();
   try {
     const result = await judgeModification(input);
+    const record = { id: crypto.randomUUID(), judgedAt: new Date().toISOString(), input, ...result };
+    const saved = saveResult(record);
     judging = false;
-    navigate('result', { judgedAt: new Date().toISOString(), input, ...result });
+    navigate('result', { ...record, historySaveFailed: !saved });
   } catch (error) {
     setActiveNav('input');
     renderInput(input, error.message);
@@ -113,8 +121,8 @@ function renderJudging() {
 }
 
 function renderResult(result) {
-  const live = result.source === 'jev';
-  const verdict = live ? { label: 'RESULT', color: '#151515' } : verdicts[result.verdict];
+  const live = result.source === 'jev' || !verdicts[result.verdict];
+  const verdict = getVerdict(result);
   const factors = result.factors.map((factor, index) => {
     const explanation = factorExplanations[factor.label];
     const tooltipId = `factor-tooltip-${index}`;
@@ -125,7 +133,8 @@ function renderResult(result) {
     </div>`;
   }).join('');
   app.innerHTML = `<section class="screen" style="--accent:${verdict.color}">
-    <p class="eyebrow">${live ? 'SUPER NORMAL度 / Jev' : 'MOCK RESULT / 過去のデモ判定'} / ${formatDate(result.judgedAt)}</p>
+    <p class="eyebrow">${live ? 'SUPER NORMAL度' : 'MOCK RESULT / 過去のデモ判定'} / ${formatDate(result.judgedAt)}</p>
+    ${result.historySaveFailed ? '<p class="form-note" role="status">この端末に履歴を保存できませんでした。判定結果は以下で確認できます。</p>' : ''}
     <div class="result-top">
       <h1 class="result-title">${verdict.label}</h1>
       <div class="result-score">${result.score}<span>%</span></div>
@@ -138,14 +147,16 @@ function renderResult(result) {
       <div>
         <p class="eyebrow">Evaluation factors</p>
         <div class="factors">${factors}</div>
-        <div class="result-actions">${live ? '' : '<button class="primary" id="share-button">SHARE RESULT</button>'}<button class="secondary" data-nav="input">JUDGE AGAIN</button></div>
+        <div class="result-actions"><button class="primary" id="share-button">SHARE RESULT</button><button class="secondary" id="judge-again">JUDGE AGAIN</button></div>
       </div>
     </div>
   </section>`;
   document.querySelector('#share-button')?.addEventListener('click', () => openShare(result));
+  document.querySelector('#judge-again')?.addEventListener('click', () => navigate('input', result.input));
 }
 
 function renderExplanation(explanation) {
+  if (!explanation) return '';
   const completed = explanation?.status === 'completed' && typeof explanation.comment === 'string';
   return `<section class="judgment-comment" aria-labelledby="comment-title">
     <h2 class="eyebrow" id="comment-title">判定コメント</h2>
@@ -157,13 +168,25 @@ function renderExplanation(explanation) {
 }
 
 function readHistory() {
-  try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) ?? []; } catch { return []; }
+  try {
+    const history = JSON.parse(localStorage.getItem(STORAGE_KEY));
+    return Array.isArray(history) ? history : [];
+  } catch { return []; }
+}
+
+function saveResult(result) {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify([result, ...readHistory()].slice(0, 50)));
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function renderHistory() {
   const history = readHistory();
   const list = history.length ? `<div class="history-list">${history.map(item => {
-    const verdict = verdicts[item.verdict];
+    const verdict = getVerdict(item);
     return `<button class="history-item" data-history-id="${item.id}" style="--item-color:${verdict.color}">
       <span class="history-date">${formatDate(item.judgedAt)}</span>
       <span class="history-main"><strong>${escapeHtml(item.input.vehicle)}</strong><span>${escapeHtml(item.input.part)}</span></span>
@@ -173,7 +196,7 @@ function renderHistory() {
   app.innerHTML = `<section class="screen">
     <div class="section-head"><div><p class="eyebrow">Local archive</p><h1>HISTORY</h1></div>
     <p class="local-note">この端末にのみ保存されています。<br>アカウントやクラウド同期は使用しません。</p></div>
-    <p class="form-note">過去のモック判定の履歴です。実Jev判定は保存されません。</p>
+    <p class="form-note">入力内容・判定結果・判定コメントをこのブラウザ内に保存します。過去のモック判定も含まれます。</p>
     ${list}
     ${history.length ? '<p style="margin-top:28px;text-align:right"><button class="danger-link" id="clear-history">履歴をすべて削除</button></p>' : ''}
   </section>`;
@@ -195,7 +218,7 @@ function renderAbout() {
       <p>パーツそのものの絶対評価ではありません。どの車に、何を、どんな用途と意図で装着するのか。その文脈から考えます。</p>
       <ul><li>日常性を大きく損なわないこと</li><li>車本来の性格を変えすぎないこと</li><li>変化や絶対性能だけを目的としないこと</li><li>用途と変更する意図に無理がないこと</li></ul>
       <p class="disclaimer">判定は絶対的な正解ではありません。<br>最後に決めるのは、あなたです。</p>
-      <p>入力内容は判定のためTypeSafe AIへ、入力内容と判定結果はコメント生成のためOpenAIへ送信されます。現在、実判定の履歴保存・シェアは未対応です。過去のモック履歴はこのブラウザ内にのみ保存されています。アカウント登録やクラウド同期は行いません。</p>
+      <p>入力内容は判定のためTypeSafe AIへ、入力内容と判定結果はコメント生成のためOpenAIへ送信されます。入力内容・判定結果・判定コメントはこのブラウザ内にのみ保存されます。シェアカードにはコメント・注意事項を含めません。アカウント登録やクラウド同期は行いません。</p>
     </div>
   </section>`;
 }
@@ -208,7 +231,7 @@ async function drawShareCard(result) {
   const canvas = document.createElement('canvas');
   canvas.width = 1080; canvas.height = 1350;
   const ctx = canvas.getContext('2d');
-  const verdict = verdicts[result.verdict];
+  const verdict = getVerdict(result);
   ctx.fillStyle = '#f7f7f4'; ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.strokeStyle = '#cfcfc9'; ctx.lineWidth = 2; ctx.strokeRect(45, 45, 990, 1260);
   // Match the result screen's em-based tracking at the card's font sizes.
@@ -255,7 +278,7 @@ async function openShare(result) {
     const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
     const file = new File([blob], 'super-normal-judge.png', { type: 'image/png' });
     if (navigator.canShare?.({ files: [file] })) {
-      try { await navigator.share({ title: 'SUPER NORMAL JUDGE', text: `${verdicts[result.verdict].label} ${result.score}%`, files: [file] }); } catch (error) { if (error.name !== 'AbortError') download(); }
+      try { await navigator.share({ title: 'SUPER NORMAL JUDGE', text: `${getVerdict(result).label} ${result.score}%`, files: [file] }); } catch (error) { if (error.name !== 'AbortError') download(); }
     } else download();
   });
 }

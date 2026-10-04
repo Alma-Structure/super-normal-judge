@@ -4,19 +4,34 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
 // Exercise the real render functions without a browser dependency or live API.
-const app = { innerHTML: '', focus() {} };
+const fields = Object.fromEntries(['vehicle', 'usage', 'part', 'partDescription', 'intent'].map(name => [name, { value: '' }]));
+let markup = '';
+const app = {
+  get innerHTML() { return markup; },
+  set innerHTML(value) {
+    markup = value;
+    if (value.includes('id="judge-form"')) Object.values(fields).forEach(field => { field.value = ''; });
+  },
+  focus() {}
+};
+const handlers = {};
+let stored = null;
 const context = vm.createContext({
   document: {
     querySelector(selector) {
       if (selector === '#app') return app;
       if (selector === '#car-template') return { innerHTML: '' };
-      if (selector === '#judge-form') return { addEventListener() {} };
+      if (selector === '#judge-form') return { addEventListener() {}, elements: { namedItem: name => fields[name] } };
+      if (selector === '#judge-again') return { addEventListener(type, handler) { handlers.again = handler; } };
       return null;
     },
     querySelectorAll() { return []; },
     addEventListener() {}
   },
   window: { scrollTo() {} },
+  localStorage: { getItem() { return stored; }, setItem(key, value) { stored = value; } },
+  crypto: { randomUUID() { return 'new-judgment-id'; } },
+  FormData: class { constructor(form) { return Object.entries(form); } },
   Intl
 });
 const source = readFileSync(new URL('../app.js', import.meta.url), 'utf8')
@@ -44,12 +59,127 @@ test('true caution is rendered, false caution is hidden, text is escaped', () =>
   assert.doesNotMatch(app.innerHTML, /assessment-title|注意事項なし/);
 });
 
-test('unavailable explanation preserves score, factors and neutral title', () => {
+test('unavailable explanation preserves score, factors and verdict', () => {
   context.renderResult({ ...result, explanation: { status: 'unavailable' } });
   assert.match(app.innerHTML, /84<span>%/);
   assert.match(app.innerHTML, /data-raw-score="2.82"/);
   assert.match(app.innerHTML, /<b>94<\/b>/);
-  assert.match(app.innerHTML, /RESULT/);
+  assert.match(app.innerHTML, /class="result-title">SUPER NORMAL/);
   assert.match(app.innerHTML, /判定コメントを生成できませんでした/);
   assert.doesNotMatch(app.innerHTML, /assessment-title/);
+});
+
+test('history round-trip preserves explanation and false caution remains hidden', () => {
+  stored = null;
+  for (const has_caution of [true, false]) {
+    const record = { ...result, id: String(has_caution), explanation: {
+      status: 'completed', comment: '保存するコメント', input_assessment: { has_caution, note: '保存する注意' }
+    } };
+    assert.equal(context.saveResult(record), true);
+    const restored = context.readHistory()[0];
+    assert.equal(JSON.stringify(restored), JSON.stringify(record));
+    context.renderResult(restored);
+    assert.match(app.innerHTML, /保存するコメント/);
+    assert.equal(app.innerHTML.includes('assessment-title'), has_caution);
+  }
+  context.renderHistory();
+  assert.match(app.innerHTML, /SUPER NORMAL/);
+});
+
+test('old Jev and mock history render without adding an OpenAI error or rewriting data', () => {
+  const mock = { ...result, source: undefined, verdict: 'SUPER_NORMAL', summary: '以前のモック説明', id: 'old-mock' };
+  stored = JSON.stringify([result, mock]);
+  const original = stored;
+  for (const record of context.readHistory()) {
+    context.renderResult(record);
+    assert.match(app.innerHTML, /84<span>%/);
+    assert.doesNotMatch(app.innerHTML, /comment-title|assessment-title|生成できません/);
+  }
+  assert.match(app.innerHTML, /以前のモック説明/);
+  context.renderHistory();
+  assert.equal(stored, original);
+});
+
+test('JUDGE AGAIN restores only the five inputs; new request has no previous results', async () => {
+  const input = { vehicle: '車', usage: '用途', part: 'パーツ', partDescription: '説明', intent: '意図' };
+  context.renderResult({ ...result, input, explanation: {
+    status: 'completed', comment: '前回のコメント', input_assessment: { has_caution: true, note: '前回の注意' }
+  } });
+  handlers.again();
+  assert.deepEqual(Object.fromEntries(Object.entries(fields).map(([key, field]) => [key, field.value])), input);
+  assert.doesNotMatch(app.innerHTML, /前回のコメント|前回の注意|result-score|form-error/);
+  let resolve;
+  context.judgeModification = received => {
+    assert.equal(JSON.stringify(received), JSON.stringify({ ...input, part: '別のパーツ' }));
+    return new Promise(done => { resolve = done; });
+  };
+  const pending = context.handleSubmit({ preventDefault() {}, currentTarget: { ...input, part: '別のパーツ' } });
+  assert.match(app.innerHTML, /JUDGING/);
+  assert.doesNotMatch(app.innerHTML, /前回のコメント|前回の注意|result-score/);
+  resolve({ source: 'jev', score: 25, factors: result.factors, explanation: { status: 'unavailable' } });
+  await pending;
+  assert.match(app.innerHTML, /25<span>%/);
+  assert.match(app.innerHTML, /生成できませんでした/);
+  assert.doesNotMatch(app.innerHTML, /前回のコメント|前回の注意|84<span>%/);
+  const saved = context.readHistory()[0];
+  assert.equal(saved.explanation.status, 'unavailable');
+  assert.equal(saved.input.part, '別のパーツ');
+  assert.equal(saved.score, 25);
+  handlers.again();
+  assert.doesNotMatch(app.innerHTML, /生成できません|form-error|result-score/);
+});
+
+test('storage failure does not throw away the result', () => {
+  const original = context.localStorage.setItem;
+  context.localStorage.setItem = () => { throw new Error('quota'); };
+  try {
+    assert.equal(context.saveResult(result), false);
+    context.renderResult({ ...result, historySaveFailed: true });
+    assert.match(app.innerHTML, /履歴を保存できませんでした/);
+    assert.match(app.innerHTML, /84<span>%/);
+  } finally { context.localStorage.setItem = original; }
+});
+
+test('share-card drawing ignores explanation data entirely', async () => {
+  const text = [];
+  const canvas = { width: 0, height: 0, getContext: () => ({
+    fillRect() {}, strokeRect() {}, drawImage() {},
+    fillText(value) { text.push(value); }, measureText() { return { width: 100 }; }
+  }) };
+  context.document.createElement = () => canvas;
+  context.Image = class { async decode() {} };
+  await context.drawShareCard({ ...result, verdict: 'SUPER_NORMAL', explanation: {
+    status: 'completed', comment: '絶対にカードへ載せないコメント', input_assessment: { has_caution: true, note: '絶対に載せない注意' }
+  } });
+  assert.ok(text.includes('84'));
+  assert.ok(text.includes('部品'));
+  assert.doesNotMatch(text.join(' '), /載せない|入力情報についての注意/);
+  for (const [score, label] of [[87, 'SUPER NORMAL'], [64, 'BORDERLINE'], [29, 'NOT SUPER NORMAL']]) {
+    text.length = 0;
+    const live = { ...result, score, explanation: { status: 'unavailable' } };
+    context.renderResult(live);
+    assert.match(app.innerHTML, /id="share-button"/);
+    await context.drawShareCard(live);
+    assert.ok(text.includes(label));
+    assert.ok(text.includes(String(score)));
+    assert.doesNotMatch(text.join(' '), /生成できません|入力情報についての注意/);
+  }
+});
+
+test('live verdict boundaries use displayed percentage and original mock colors, including history', () => {
+  for (const [score, label, color] of [
+    [0, 'NOT SUPER NORMAL', '#c92d2d'], [59, 'NOT SUPER NORMAL', '#c92d2d'],
+    [60, 'BORDERLINE', '#d46a13'], [79, 'BORDERLINE', '#d46a13'],
+    [80, 'SUPER NORMAL', '#12864a'], [100, 'SUPER NORMAL', '#12864a']
+  ]) {
+    const record = { ...result, score, id: String(score) };
+    context.renderResult(record);
+    assert.ok(app.innerHTML.includes(`class="result-title">${label}</h1>`));
+    assert.ok(app.innerHTML.includes(`--accent:${color}`));
+    stored = JSON.stringify([record]);
+    context.renderHistory();
+    assert.ok(app.innerHTML.includes(`class="history-verdict">${label}`));
+    assert.ok(app.innerHTML.includes(`--item-color:${color}`));
+  }
+  assert.equal(context.getVerdict({ score: 1, verdict: 'SUPER_NORMAL' }).label, 'SUPER NORMAL');
 });

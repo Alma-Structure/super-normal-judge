@@ -10,7 +10,7 @@ This project judges whether a vehicle modification preserves the original charac
 
 The idea is to consider the context: which car, which part, how the car is used, and why the owner wants to make the change. It is not an absolute rating of the part itself.
 
-**Phase 3 adds OpenAI-generated comments after Jev evaluation through a local Cloudflare Worker.** The screenshots below are from the earlier mock prototype, not current live assessments or recommendations about the products shown. Live results use a neutral RESULT heading; verdict thresholds are not implemented.
+**Phase 3 adds OpenAI-generated comments after Jev evaluation through a local Cloudflare Worker.** The screenshots below are from the earlier mock prototype, not current live assessments or recommendations about the products shown. Live result labels use the rounded percentage: 80–100 SUPER NORMAL, 60–79 BORDERLINE, and 0–59 NOT SUPER NORMAL, with the original green, orange, and red colors. The same labels appear in history without rewriting stored data.
 
 ![SUPER NORMAL mock result with a score of 87 percent](docs/screenshots/screenshot-judge-super-normal.png)
 
@@ -20,10 +20,11 @@ The idea is to consider the context: which car, which part, how the car is used,
 
 - A single-column input form with five required fields: vehicle, main usage, intended part, part description, and reason for the modification.
 - A minimal JUDGING screen, with duplicate submission prevention and recoverable errors that retain form inputs.
-- A prominent SUPER NORMAL percentage and four live evaluation factors: **Original character**, **Daily usability**, **Performance balance**, and **Overall integration**. No verdict label is assigned.
+- A prominent SUPER NORMAL percentage, its threshold-based verdict label, and four live evaluation factors: **Original character**, **Daily usability**, **Performance balance**, and **Overall integration**.
 - Japanese comments from OpenAI after Jev completes, with input cautions shown only when relevant. Comment generation never changes the scores; if it fails, the scores remain available.
 - Tap-to-open Japanese explanations for each evaluation factor, suitable for touch screens.
-- Existing local mock history can still be viewed and deleted, explicitly marked as mock data. Live results are not saved to history or connected to share cards in this stage.
+- New live results, including comments and input cautions, are saved in local history. Older mock history remains readable and explicitly marked as mock data. Both live and historical results can generate the existing share card, without comments or cautions.
+- JUDGE AGAIN restores only the five inputs used by the displayed result, including a result reopened from history. A new submission uses only its new API response, never previous scores, comments or error state.
 - A responsive, minimal interface with a shared SVG car symbol and Japanese explanatory text.
 - Plain HTML, CSS, and JavaScript, with no build step or third-party runtime dependencies.
 
@@ -59,7 +60,7 @@ and validation commands.
 
 `judgeModification(input)` in `judge-api.mjs` sends the five required fields to `/api/judge`. `mapJevResult` reads `answers[id].score` for the four fixed question IDs and validates finite numbers in the range 0–3. The Worker preserves Jev's fields and adds a separate `explanation` object.
 
-Each factor retains `rawScore` (0–3) separately from its rounded display `score` (0–100). The overall percentage is `Math.round(sum(rawScore) / 12 * 100)`, computed before rounding the factors. All four axes have equal weight; confidence does not affect the calculation. No mock fallback or verdict threshold is used. The same formula provides the confirmed percentage to OpenAI; OpenAI does not supply or modify any score.
+Each factor retains `rawScore` (0–3) separately from its rounded display `score` (0–100). The overall percentage is `Math.round(sum(rawScore) / 12 * 100)`, computed before rounding the factors. All four axes have equal weight; confidence does not affect the calculation. No mock fallback is used. Verdict labels are assigned from the rounded percentage in the UI, without changing scores. The same formula provides the confirmed percentage to OpenAI; OpenAI does not supply or modify any score.
 
 ## Judgment comments
 
@@ -92,9 +93,25 @@ Tests cover mapping (including the 84% example), score validation, request shape
 
 ## Storage and privacy
 
-Only earlier mock judgment history remains in this browser's `localStorage`. New live results are held in memory and are not saved. There are no accounts, logins, server-side history databases, or cloud synchronization. Mock history is specific to the browser and site origin; clearing browser storage removes it.
+Judgment history is stored in this browser's `localStorage` under the existing
+`super-normal-judge-history-v01` key, retaining the latest 50 entries. New records
+contain `id`, `judgedAt`, the five-field `input`, `source`, `score`, `factors`
+(including raw scores), and the unchanged `explanation` object with `status`,
+`comment`, and `input_assessment: { has_caution, note }` when available.
+OpenAI failures are saved with `explanation.status: "unavailable"`; numerical
+results remain usable. Storage failures show a notice without losing the result.
 
-The UI sends the five input fields through the Worker to TypeSafe AI for evaluation. The Worker then sends those original inputs and Jev results to OpenAI for comments. Both services may incur API usage charges. Product pages are not fetched. API keys stay in the Worker environment and are never sent to the browser. Live share cards are not connected; the older mock share implementation is retained only for mock history.
+Opening history never calls either API. Older records without `explanation`
+remain readable with the comment section omitted; no migration or forced
+rewriting is performed. A false `has_caution` hides the caution section in both
+fresh and restored results. The share-card design remains unchanged and never includes
+comments or input assessments.
+
+There are no accounts, logins, server-side history databases, or cloud
+synchronization. History is specific to the browser and site origin; clearing
+browser storage removes it.
+
+The UI sends the five input fields through the Worker to TypeSafe AI for evaluation. The Worker then sends those original inputs and Jev results to OpenAI for comments. Both services may incur API usage charges. Product pages are not fetched. API keys stay in the Worker environment and are never sent to the browser. Sharing is an explicit action; the card includes vehicle, part, verdict and percentage, but no OpenAI comment or input assessment.
 
 ## License
 
