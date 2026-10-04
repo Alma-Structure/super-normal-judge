@@ -43,7 +43,7 @@ Open [http://127.0.0.1:4173](http://127.0.0.1:4173) in a modern browser. Use HTT
 
 An independent Cloudflare Worker lives in [`worker/`](worker/README.md), with
 its own npm dependencies and Wrangler configuration. It currently exposes
-only a health endpoint and is not connected to the UI. The static prototype
+only a fixed-response `POST /api/judge` endpoint and is not connected to the UI. The static prototype
 still requires no dependency installation. See the Worker README for setup
 and validation commands.
 

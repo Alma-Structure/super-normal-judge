@@ -15,17 +15,21 @@ npm run dev
 Use the local address printed by Wrangler (normally `http://127.0.0.1:8787`):
 
 ```sh
-curl http://127.0.0.1:8787/health
+curl -i -X POST http://127.0.0.1:8787/api/judge
+curl -i http://127.0.0.1:8787/api/judge
+curl -i http://127.0.0.1:8787/missing
 ```
 
-`GET /health` returns `200` with `{"status":"ok"}`. Other methods on this
-path return `405`; other paths return `404`.
+`POST /api/judge` returns `200` with `{"result":{"score":87}}`.
+No request body is required or read. Other methods on this path return `405`
+with `Allow: POST`; all other paths (including the former `/health`) return `404`.
 
 ## Scope
 
-Only the health endpoint is implemented. There is no judgment endpoint,
-Jev integration, UI connection, CORS policy, storage binding, or static asset
-hosting. Configure these when their requirements are established.
+Stage 0 implements only the fixed-response judgment endpoint. There is no
+Jev, OpenAI, or Stripe integration, UI connection, CORS policy, rate limiting,
+authentication, storage binding, or static asset hosting. No API keys, secrets,
+environment variables, CI workflows, or automatic deployment are configured.
 
 Wrangler is a development dependency. Runtime code uses standard Web APIs
 without additional packages. The lockfile pins the tooling dependency tree.
