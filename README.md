@@ -10,7 +10,7 @@ This project judges whether a vehicle modification preserves the original charac
 
 The idea is to consider the context: which car, which part, how the car is used, and why the owner wants to make the change. It is not an absolute rating of the part itself.
 
-**v0.1 is an interactive UI prototype with predictable mock results.** It does not use Jev or any other AI API. The screenshots below show demo results, not actual assessments or recommendations about the products shown.
+**Stage 2 connects the UI to Jev through a local Cloudflare Worker.** The screenshots below are from the earlier mock prototype, not current live assessments or recommendations about the products shown. Live results use a neutral RESULT heading; verdict thresholds and generated explanations are not implemented.
 
 ![SUPER NORMAL mock result with a score of 87 percent](docs/screenshots/screenshot-judge-super-normal.png)
 
@@ -19,11 +19,10 @@ The idea is to consider the context: which car, which part, how the car is used,
 ## Features
 
 - A single-column input form with five required fields: vehicle, main usage, intended part, part description, and reason for the modification.
-- A minimal JUDGING screen followed by one of three verdicts: **SUPER NORMAL**, **BORDERLINE**, or **NOT SUPER NORMAL**.
-- A prominent score and short explanation, with four evaluation factors: **Original character**, **Daily usability**, **Performance balance**, and **Overall integration**. Higher scores indicate closer alignment with SUPER NORMAL.
+- A minimal JUDGING screen, with duplicate submission prevention and recoverable errors that retain form inputs.
+- A prominent SUPER NORMAL percentage and four live evaluation factors: **Original character**, **Daily usability**, **Performance balance**, and **Overall integration**. No verdict label or generated explanation is assigned.
 - Tap-to-open Japanese explanations for each evaluation factor, suitable for touch screens.
-- Local history of the latest 50 judgments, including inputs, timestamps, verdicts, scores, summaries, and factors. Saved results can be reopened, and all history can be deleted.
-- A 4:5 PNG share card with the vehicle, part, verdict, score, signature car symbol, and Alma Structure credit. File sharing uses the Web Share API where supported, with a PNG download fallback.
+- Existing local mock history can still be viewed and deleted, explicitly marked as mock data. Live results are not saved to history or connected to share cards in this stage.
 - A responsive, minimal interface with a shared SVG car symbol and Japanese explanatory text.
 - Plain HTML, CSS, and JavaScript, with no build step or third-party runtime dependencies.
 
@@ -31,35 +30,50 @@ Judgments are not absolute answers. The final decision is yours.
 
 ## Run locally
 
-Serve the project directory using a local HTTP server. For example, with Python 3 installed:
+Use Node.js 22 or newer. First start the Worker in one terminal (see [secret setup](worker/README.md)):
 
 ```sh
-python3 -m http.server 4173 --bind 127.0.0.1
+cd worker
+npm ci
+npm run dev
 ```
 
-Open [http://127.0.0.1:4173](http://127.0.0.1:4173) in a modern browser. Use HTTP rather than opening `index.html` directly, since the application uses a JavaScript module. No API keys or dependency installation are required.
+In another terminal, from the repository root:
+
+```sh
+node scripts/dev-server.mjs
+```
+
+Open [http://127.0.0.1:4173](http://127.0.0.1:4173). This dependency-free local server serves only an explicit list of UI files and proxies `/api/judge` to `http://127.0.0.1:8787`. The browser uses a relative API URL; no CORS changes are required. The Worker origin is configured only in `scripts/dev-server.mjs`. Do not serve the entire repository with a generic static server: it contains local secrets in `worker/.dev.vars`. Real judgments send inputs to TypeSafe AI and may incur API usage charges.
 
 ## Worker scaffold
 
 An independent Cloudflare Worker lives in [`worker/`](worker/README.md), with
 its own npm dependencies and Wrangler configuration. It currently exposes
-a Jev-backed `POST /api/judge` endpoint and is not connected to the UI. The static prototype
+a Jev-backed `POST /api/judge` endpoint connected through the local development proxy. The frontend
 still requires no dependency installation. See the Worker README for setup
 and validation commands.
 
-## Mock judgments
+## Live score mapping
 
-`judgeModification(input)` in `app.js` is the asynchronous judgment interface. It returns an internal result object containing `verdict`, `score`, `summary`, and a `factors` array. The UI renders factors from that array, so their names and number can change later.
+`judgeModification(input)` in `judge-api.mjs` sends the five required fields to `/api/judge`. `mapJevResult` reads `answers[id].score` for the four fixed question IDs and validates finite numbers in the range 0–3. The Worker continues to return Jev JSON unchanged.
 
-The current mock selects a fixed result by matching keywords in the vehicle, part, and intent fields. For example, an intent containing `応答` produces SUPER NORMAL (87%), while `直管` produces NOT SUPER NORMAL (29%). If neither keyword group matches, the result is BORDERLINE (64%). The NOT SUPER NORMAL keyword group takes precedence when both groups match. The usage and part description fields are saved but do not influence the current mock.
+Each factor retains `rawScore` (0–3) separately from its rounded display `score` (0–100). The overall percentage is `Math.round(sum(rawScore) / 12 * 100)`, computed before rounding the factors. All four axes have equal weight; confidence does not affect the calculation. No mock fallback, verdict threshold, or explanation generation is used.
 
-This UI interface remains independent of the Worker; mapping Jev results to the UI is not implemented yet.
+Run automated checks from the repository root:
+
+```sh
+node --test tests/judge-api.test.mjs
+npm --prefix worker test
+```
+
+Tests cover mapping (including the 84% example), score validation, request shape, and error handling without calling Jev. End-to-end verification uses the form and running local Worker. No deployment or production configuration is included.
 
 ## Storage and privacy
 
-Judgment history is stored in this browser's `localStorage`. There are no accounts, logins, server-side history databases, or cloud synchronization. History is specific to the browser and site origin; clearing browser storage removes it.
+Only earlier mock judgment history remains in this browser's `localStorage`. New live results are held in memory and are not saved. There are no accounts, logins, server-side history databases, or cloud synchronization. Mock history is specific to the browser and site origin; clearing browser storage removes it.
 
-The static UI does not fetch product pages or send inputs to an AI service. Direct requests to the separate Worker send the five input fields to TypeSafe AI for evaluation. Sharing a card is an explicit user action and includes the vehicle and part names shown on the card.
+The UI sends the five input fields through the Worker to TypeSafe AI for evaluation. Product pages are not fetched. The API key stays in the Worker environment and is never sent to the browser. Live share cards are not connected; the older mock share implementation is retained only for mock history.
 
 ## License
 

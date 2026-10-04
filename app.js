@@ -1,3 +1,5 @@
+import { judgeModification } from './judge-api.mjs';
+
 const app = document.querySelector('#app');
 const STORAGE_KEY = 'super-normal-judge-history-v01';
 
@@ -26,54 +28,9 @@ const factorExplanations = {
   }
 };
 
-const mockResults = [
-  {
-    verdict: 'SUPER_NORMAL', score: 87,
-    summary: '車本来の軽快さを崩さず、日常域での操作感を整える意図が明確です。絶対性能より扱いやすさを求める、筋の通った変更です。',
-    factors: [
-      { label: 'Original character', score: 92 },
-      { label: 'Daily usability', score: 95 },
-      { label: 'Performance balance', score: 88 },
-      { label: 'Overall integration', score: 88 }
-    ]
-  },
-  {
-    verdict: 'BORDERLINE', score: 64,
-    summary: '狙いは理解できますが、日常での扱いやすさとの交換条件があります。用途に対して変化量が少し大きく、慎重な選択が必要です。',
-    factors: [
-      { label: 'Original character', score: 62 },
-      { label: 'Daily usability', score: 58 },
-      { label: 'Performance balance', score: 34 },
-      { label: 'Overall integration', score: 72 }
-    ]
-  },
-  {
-    verdict: 'NOT_SUPER_NORMAL', score: 29,
-    summary: '用途と装着意図に対して変更の影響が大きく、車本来のバランスを変えすぎる可能性があります。目的と手段をもう一度整理したい変更です。',
-    factors: [
-      { label: 'Original character', score: 28 },
-      { label: 'Daily usability', score: 34 },
-      { label: 'Performance balance', score: 9 },
-      { label: 'Overall integration', score: 41 }
-    ]
-  }
-];
-
-let currentResult = null;
+let judging = false;
 const carSvg = () => document.querySelector('#car-template').innerHTML;
 const escapeHtml = (value = '') => String(value).replace(/[&<>'"]/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[char]));
-
-// Stable, predictable mock. Replace only this function when the Jev integration is specified.
-export async function judgeModification(input) {
-  const key = `${input.vehicle} ${input.part} ${input.intent}`.toLowerCase();
-  const risky = ['爆音', '直管', '巨大', 'ドリフト', 'サーキット専用', '極端'];
-  const balanced = ['純正', '日常', '応答', '扱いやす', '快適', 'パワーアップは求めていない'];
-  const result = risky.some(word => key.includes(word)) ? mockResults[2]
-    : balanced.some(word => key.includes(word)) ? mockResults[0]
-      : mockResults[1];
-  await new Promise(resolve => setTimeout(resolve, 1300));
-  return structuredClone(result);
-}
 
 function setActiveNav(view) {
   document.querySelectorAll('nav button').forEach(button => {
@@ -82,6 +39,7 @@ function setActiveNav(view) {
 }
 
 function navigate(view, data) {
+  if (judging) return;
   setActiveNav(view);
   if (view === 'input') renderInput();
   if (view === 'history') renderHistory();
@@ -91,7 +49,7 @@ function navigate(view, data) {
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
-function renderInput() {
+function renderInput(input = {}, error = '') {
   app.innerHTML = `
     <section class="screen input-layout">
       <div class="intro-lockup">
@@ -106,20 +64,41 @@ function renderInput() {
         <div class="field"><label for="part">付けたいパーツ *</label><input id="part" name="part" required placeholder="感度MAX"></div>
         <div class="field"><label for="partDescription">パーツの説明 *</label><textarea id="partDescription" name="partDescription" required placeholder="どんなパーツですか？ 仕様や特徴を教えてください。"></textarea></div>
         <div class="field full"><label for="intent">なぜ付けたい？ *</label><textarea id="intent" name="intent" required placeholder="ブリッピング時などのアクセル応答を改善したい。パワーアップは求めていない。"></textarea></div>
+        <p class="form-note">入力内容は判定のためTypeSafe AIへ送信されます。現在、実判定の履歴保存・シェアは未対応です。</p>
+        ${error ? `<p class="form-error" role="alert" tabindex="-1">${escapeHtml(error)}</p>` : ''}
         <div class="form-actions"><button class="primary" type="submit">JUDGE THIS →</button></div>
       </form>
     </section>`;
-  document.querySelector('#judge-form').addEventListener('submit', handleSubmit);
+  const form = document.querySelector('#judge-form');
+  for (const [name, value] of Object.entries(input)) {
+    if (form.elements.namedItem(name)) form.elements.namedItem(name).value = value;
+  }
+  form.addEventListener('submit', handleSubmit);
+  document.querySelector('.form-error')?.focus();
 }
 
 async function handleSubmit(event) {
   event.preventDefault();
+  if (judging) return;
   const input = Object.fromEntries(new FormData(event.currentTarget));
+  if (Object.values(input).some(value => !value.trim())) {
+    renderInput(input, '5項目すべてを入力してください。空白のみの入力は使用できません。');
+    return;
+  }
+  judging = true;
+  document.querySelectorAll('[data-nav]').forEach(button => { button.disabled = true; });
   renderJudging();
-  const result = await judgeModification(input);
-  currentResult = { id: crypto.randomUUID(), judgedAt: new Date().toISOString(), input, ...result };
-  saveResult(currentResult);
-  navigate('result', currentResult);
+  try {
+    const result = await judgeModification(input);
+    judging = false;
+    navigate('result', { judgedAt: new Date().toISOString(), input, ...result });
+  } catch (error) {
+    setActiveNav('input');
+    renderInput(input, error.message);
+  } finally {
+    judging = false;
+    document.querySelectorAll('[data-nav]').forEach(button => { button.disabled = false; });
+  }
 }
 
 function renderJudging() {
@@ -134,45 +113,40 @@ function renderJudging() {
 }
 
 function renderResult(result) {
-  currentResult = result;
-  const verdict = verdicts[result.verdict];
+  const live = result.source === 'jev';
+  const verdict = live ? { label: 'RESULT', color: '#151515' } : verdicts[result.verdict];
   const factors = result.factors.map((factor, index) => {
     const explanation = factorExplanations[factor.label];
     const tooltipId = `factor-tooltip-${index}`;
-    return `<div class="factor">
+    return `<div class="factor"${live ? ` data-raw-score="${factor.rawScore}"` : ''}>
       <span class="factor-label">${escapeHtml(factor.label)}${explanation ? `<button class="factor-info" type="button" aria-label="${escapeHtml(factor.label)}の説明" aria-expanded="false" aria-controls="${tooltipId}">i</button>` : ''}</span>
       <div class="track"><i style="width:${factor.score}%"></i></div><b>${factor.score}</b>
       ${explanation ? `<span class="factor-tooltip" id="${tooltipId}" role="tooltip" hidden><strong>${escapeHtml(explanation.title)}</strong><span>${escapeHtml(explanation.description)}</span></span>` : ''}
     </div>`;
   }).join('');
   app.innerHTML = `<section class="screen" style="--accent:${verdict.color}">
-    <p class="eyebrow">Judgement / ${formatDate(result.judgedAt)}</p>
+    <p class="eyebrow">${live ? 'SUPER NORMAL度 / Jev' : 'MOCK RESULT / 過去のデモ判定'} / ${formatDate(result.judgedAt)}</p>
     <div class="result-top">
       <h1 class="result-title">${verdict.label}</h1>
       <div class="result-score">${result.score}<span>%</span></div>
     </div>
     <div class="result-details">
       <div>
-        <p class="summary">${escapeHtml(result.summary)}</p>
+        ${live ? '<p class="form-note">4軸を等しい重みで集計しています。<br>判定ラベル・判定理由は未対応です。</p>' : `<p class="summary">${escapeHtml(result.summary)}</p>`}
         <p class="meta">${escapeHtml(result.input.vehicle)}<br>${escapeHtml(result.input.part)}${result.input.usage ? `<br>${escapeHtml(result.input.usage)}` : ''}</p>
       </div>
       <div>
         <p class="eyebrow">Evaluation factors</p>
         <div class="factors">${factors}</div>
-        <div class="result-actions"><button class="primary" id="share-button">SHARE RESULT</button><button class="secondary" data-nav="input">JUDGE AGAIN</button></div>
+        <div class="result-actions">${live ? '' : '<button class="primary" id="share-button">SHARE RESULT</button>'}<button class="secondary" data-nav="input">JUDGE AGAIN</button></div>
       </div>
     </div>
   </section>`;
-  document.querySelector('#share-button').addEventListener('click', () => openShare(result));
+  document.querySelector('#share-button')?.addEventListener('click', () => openShare(result));
 }
 
 function readHistory() {
   try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) ?? []; } catch { return []; }
-}
-
-function saveResult(result) {
-  const history = [result, ...readHistory()].slice(0, 50);
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(history));
 }
 
 function renderHistory() {
@@ -188,6 +162,7 @@ function renderHistory() {
   app.innerHTML = `<section class="screen">
     <div class="section-head"><div><p class="eyebrow">Local archive</p><h1>HISTORY</h1></div>
     <p class="local-note">この端末にのみ保存されています。<br>アカウントやクラウド同期は使用しません。</p></div>
+    <p class="form-note">過去のモック判定の履歴です。実Jev判定は保存されません。</p>
     ${list}
     ${history.length ? '<p style="margin-top:28px;text-align:right"><button class="danger-link" id="clear-history">履歴をすべて削除</button></p>' : ''}
   </section>`;
@@ -209,7 +184,7 @@ function renderAbout() {
       <p>パーツそのものの絶対評価ではありません。どの車に、何を、どんな用途と意図で装着するのか。その文脈から考えます。</p>
       <ul><li>日常性を大きく損なわないこと</li><li>車本来の性格を変えすぎないこと</li><li>変化や絶対性能だけを目的としないこと</li><li>用途と変更する意図に無理がないこと</li></ul>
       <p class="disclaimer">判定は絶対的な正解ではありません。<br>最後に決めるのは、あなたです。</p>
-      <p>判定履歴はこのブラウザ内にのみ保存されます。アカウント登録、クラウドへの送信・同期は行いません。</p>
+      <p>入力内容は判定のためTypeSafe AIへ送信されます。現在、実判定の履歴保存・シェアは未対応です。過去のモック履歴はこのブラウザ内にのみ保存されています。アカウント登録やクラウド同期は行いません。</p>
     </div>
   </section>`;
 }

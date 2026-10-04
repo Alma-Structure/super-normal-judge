@@ -39,14 +39,18 @@ with `Allow: POST`; all other paths (including the former `/health`) return `404
 
 ## Scope
 
-Stage 1 calls `https://api.typesafe.ai/v1/systemone` with standard `fetch`, Bearer
+The Worker calls `https://api.typesafe.ai/v1/systemone` with standard `fetch`, Bearer
 authentication, model `jev-1.13.0`, the approved plaintext State, and the four
 fixed Questions in `src/questions.js`. Successful JSON is returned unchanged
 without aggregate scoring or UI mapping. Missing key returns `500`; upstream
 HTTP/network/JSON failures return `502`; a 30-second timeout returns `504`.
 Upstream error bodies, headers and exception details are not exposed or logged.
 
-There is no OpenAI, Stripe, UI connection, CORS policy, rate limiting,
+Stage 2 connects the UI through the root `scripts/dev-server.mjs` local proxy.
+The Worker itself remains unchanged; score mapping is handled in the frontend.
+See the [root README](../README.md) for the two-terminal startup procedure.
+
+There is no OpenAI, Stripe, CORS policy, rate limiting,
 authentication, storage binding, static asset hosting, CI or automatic deployment.
 
 Wrangler is a development dependency. Runtime code uses standard Web APIs

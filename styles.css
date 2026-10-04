@@ -50,6 +50,9 @@ input:focus, textarea:focus { border-color: #111; box-shadow: 0 1px #111; }
 .primary:hover { background: #333; }
 .form-actions { grid-column: 1 / -1; display: flex; justify-content: flex-end; margin-top: 14px; }
 .form-actions .primary { min-width: 220px; }
+.form-note, .form-error { margin: 0; font-size: 12px; line-height: 1.8; color: var(--muted); }
+.form-error { color: #a42626; }
+button:disabled { opacity: .45; cursor: wait; }
 
 .judging { min-height: 66vh; display: grid; place-items: center; text-align: center; }
 .judging h1 { margin: 0; font-size: clamp(50px, 10vw, 112px); letter-spacing: -.055em; }
