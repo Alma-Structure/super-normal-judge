@@ -70,7 +70,7 @@ function renderInput(input = {}, error = '') {
         <div class="field"><label for="part">付けたいパーツ *</label><input id="part" name="part" required placeholder="感度MAX"></div>
         <div class="field"><label for="partDescription">パーツの説明 *</label><textarea id="partDescription" name="partDescription" required placeholder="どんなパーツですか？ 仕様や特徴を教えてください。"></textarea></div>
         <div class="field full"><label for="intent">なぜ付けたい？ *</label><textarea id="intent" name="intent" required placeholder="ブリッピング時などのアクセル応答を改善したい。パワーアップは求めていない。"></textarea></div>
-        <p class="form-note">入力内容は判定のためTypeSafe AIへ、入力内容と判定結果はコメント生成のためOpenAIへ送信されます。判定履歴はこの端末に保存されます。</p>
+        <p class="form-note">入力内容は判定のためTypeSafe AIへ、入力内容と判定結果はコメント生成のためOpenAIへ送信されます。このアプリの判定履歴は、ご利用のブラウザ内に保存されます。</p>
         ${error ? `<p class="form-error" role="alert" tabindex="-1">${escapeHtml(error)}</p>` : ''}
         <div class="form-actions"><button class="primary" type="submit">JUDGE THIS →</button></div>
       </form>
@@ -217,7 +217,9 @@ function renderAbout() {
       <p>パーツそのものの絶対評価ではありません。どの車に、何を、どんな用途と意図で装着するのか。その文脈から考えます。</p>
       <ul><li>日常性を大きく損なわないこと</li><li>車本来の性格を変えすぎないこと</li><li>変化や絶対性能だけを目的としないこと</li><li>用途と変更する意図に無理がないこと</li></ul>
       <p class="disclaimer">判定は絶対的な正解ではありません。<br>最後に決めるのは、あなたです。</p>
-      <p>入力内容は判定のためTypeSafe AIへ、入力内容と判定結果はコメント生成のためOpenAIへ送信されます。入力内容・判定結果・判定コメントはこのブラウザ内にのみ保存されます。シェアカードにはコメント・注意事項を含めません。アカウント登録やクラウド同期は行いません。</p>
+      <h2 class="eyebrow">入力情報と履歴について</h2>
+      <p>入力内容は判定のためTypeSafe AIへ、入力内容と判定結果はコメント生成のためOpenAIへ送信されます。</p>
+      <p>このアプリの判定履歴は、ご利用のブラウザ内に保存されます。アカウント登録やクラウド同期は行いません。</p>
     </div>
   </section>`;
 }

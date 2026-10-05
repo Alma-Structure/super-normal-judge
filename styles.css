@@ -106,10 +106,10 @@ button:disabled { opacity: .45; cursor: wait; }
 
 .about-grid { display: grid; grid-template-columns: .8fr 1.2fr; gap: clamp(50px, 10vw, 140px); }
 .about-copy { max-width: 650px; }
-.about-copy .big { font-size: clamp(26px, 3.5vw, 42px); line-height: 1.4; letter-spacing: -.035em; }
+.about-copy .big { font-size: clamp(26px, 3.5vw, 40px); line-height: 1.4; letter-spacing: -.035em; }
 .about-copy p, .about-copy li { line-height: 1.9; }
 .about-copy ul { margin: 32px 0; padding: 24px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); list-style-position: inside; }
-.disclaimer { margin-top: 50px; font-weight: 700; }
+.about-copy .disclaimer { margin: 50px 0; font-size: clamp(18px, 1.8vw, 22px); font-weight: 600; line-height: 1.7; }
 
 .share-overlay { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; padding: 28px; background: rgba(20,20,18,.82); }
 .share-dialog { width: min(100%, 760px); max-height: calc(100vh - 56px); overflow: auto; display: grid; grid-template-columns: minmax(260px, 360px) 1fr; gap: 34px; padding: 24px; background: #f7f7f4; }

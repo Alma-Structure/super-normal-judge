@@ -43,6 +43,18 @@ const result = {
   factors: [{ label: 'Original character', rawScore: 2.82, score: 94 }]
 };
 
+test('input and ABOUT clarify browser-local history separately from external transmission', () => {
+  const historyText = 'このアプリの判定履歴は、ご利用のブラウザ内に保存されます。';
+  context.renderInput();
+  assert.ok(app.innerHTML.includes(historyText));
+  assert.doesNotMatch(app.innerHTML, /判定履歴はこの端末に保存/);
+  context.renderAbout();
+  assert.ok(app.innerHTML.includes(historyText));
+  assert.match(app.innerHTML, /<h2 class="eyebrow">入力情報と履歴について<\/h2>/);
+  assert.match(app.innerHTML, /OpenAIへ送信されます。<\/p>\s*<p>このアプリの判定履歴/);
+  assert.doesNotMatch(app.innerHTML, /シェアカードには|入力内容・判定結果・判定コメントはこのブラウザ内にのみ/);
+});
+
 test('result metadata follows chart, precedes actions and emphasizes part first', () => {
   context.renderResult(result);
   const chart = app.innerHTML.indexOf('class="factors"');
