@@ -34,6 +34,22 @@ export default {
       return Response.json({ error: 'vehicle, usage, part, partDescription and intent must be non-empty strings' }, { status: 400 });
     }
 
+    // Cloudflare supplies this header at the edge. Never trust X-Forwarded-For.
+    const ip = request.headers.get('CF-Connecting-IP')?.trim();
+    try {
+      if (!ip || !env.JUDGE_RATE_LIMITER) throw new Error('Rate limiter unavailable');
+      const { success } = await env.JUDGE_RATE_LIMITER.limit({ key: `judge:${ip}` });
+      if (success === false) {
+        return Response.json({ error: 'Too many requests' }, {
+          status: 429, headers: { 'Retry-After': '60', 'Cache-Control': 'no-store' }
+        });
+      }
+      if (success !== true) throw new Error('Invalid rate limiter response');
+    } catch {
+      // Fail closed; do not expose IPs, binding errors or credentials.
+      return Response.json({ error: 'Judgment service temporarily unavailable' }, { status: 503 });
+    }
+
     if (typeof env.TYPESAFE_API_KEY !== 'string' || !env.TYPESAFE_API_KEY.trim()) {
       return Response.json({ error: 'Judgment service is not configured' }, { status: 500 });
     }

@@ -4,9 +4,10 @@ import worker, { buildState } from '../src/index.js';
 import { questions } from '../src/questions.js';
 
 const input = { vehicle: '車', usage: '普段乗り', part: 'パーツ', partDescription: '説明', intent: '意図' };
-const env = { TYPESAFE_API_KEY: 'test-only-placeholder' };
+const limiter = { limit: async () => ({ success: true }) };
+const env = { TYPESAFE_API_KEY: 'test-only-placeholder', JUDGE_RATE_LIMITER: limiter };
 const request = (body = input) => new Request('http://localhost/api/judge', {
-  method: 'POST', body: JSON.stringify(body)
+  method: 'POST', headers: { 'CF-Connecting-IP': '192.0.2.1' }, body: JSON.stringify(body)
 });
 
 test('State preserves exact labels, spacing and values', () => {
@@ -22,7 +23,7 @@ test('invalid input and routes never call upstream', async () => {
       assert.equal((await worker.fetch(request(body), env)).status, 400);
     }
     assert.equal((await worker.fetch(new Request('http://localhost/api/judge', { method: 'POST', body: '{' }), env)).status, 400);
-    assert.equal((await worker.fetch(request())).status, 500);
+    assert.equal((await worker.fetch(request(), { JUDGE_RATE_LIMITER: limiter })).status, 500);
     for (const method of ['GET', 'HEAD', 'PUT', 'DELETE', 'OPTIONS', 'PATCH']) {
       const result = await worker.fetch(new Request('http://localhost/api/judge', { method }), env);
       assert.equal(result.status, 405);

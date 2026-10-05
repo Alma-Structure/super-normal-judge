@@ -6,6 +6,7 @@
   "engines": { "node": ">=22" },
   "scripts": {
     "test": "node --test",
+    "test:rate-limit": "node ../scripts/build-assets.mjs && node checks/rate-limit.mjs",
     "dev": "wrangler dev --local --ip 127.0.0.1",
     "check": "wrangler deploy --dry-run",
     "deploy": "wrangler deploy"

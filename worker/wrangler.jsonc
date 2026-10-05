@@ -9,6 +9,11 @@
     "command": "node ../scripts/build-assets.mjs",
     "watch_dir": ["../index.html", "../app.js", "../judge-api.mjs", "../styles.css", "../assets", "../scripts/build-assets.mjs"]
   },
+  "ratelimits": [{
+    "name": "JUDGE_RATE_LIMITER",
+    "namespace_id": "2026100501",
+    "simple": { "limit": 5, "period": 60 }
+  }],
   "assets": {
     "directory": "./dist/assets",
     "run_worker_first": ["/api/*"],

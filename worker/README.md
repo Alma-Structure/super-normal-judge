@@ -68,8 +68,40 @@ with HTTP 200. Success returns `status: "completed"` and the structured comment.
 No OpenAI error details or credentials are exposed. The existing equal-weight
 percentage formula is used only to inform OpenAI, never to let it assign scores.
 
-There is no Stripe, CORS policy, rate limiting, authentication, storage binding,
+There is no Stripe, CORS policy, application authentication, storage binding,
 CI or automatic deployment.
+
+## Rate limiting
+
+`POST /api/judge` uses the Workers Rate Limiting binding `JUDGE_RATE_LIMITER`,
+namespace `2026100501`, with `simple: { limit: 5, period: 60 }`. Keep this namespace
+reserved for this application's limiter. It runs after JSON/required-field
+validation and before either external API. Invalid inputs do not consume quota;
+valid attempts, including upstream failures, do. GET, other methods, other paths
+and Static Assets do not use the limiter.
+
+The key is `judge:` plus Cloudflare's `CF-Connecting-IP`. `X-Forwarded-For` is
+never used. Only the Cloudflare edge supplies the trusted production header;
+local test headers are not a production security boundary. Missing IP/binding,
+binding errors or invalid binding responses fail closed with a generic 503.
+
+Denied requests return HTTP 429, JSON `{"error":"Too many requests"}`,
+`Retry-After: 60` (a conservative retry hint, not a precise reset timestamp), and
+`Cache-Control: no-store`. Neither Jev nor OpenAI is called. The frontend retains
+inputs and asks the user to wait about one minute using the existing error UI.
+
+Run `npm run test:rate-limit` for an additional ~61-second native local binding
+check. It reuses Wrangler's installed Miniflare, loads no secrets, and mocks all
+external API calls. It verifies five successes, a sixth rejection with unchanged
+upstream call counts, separate IP quotas, and re-admission after 60 seconds.
+Normal `npm test` covers fail-closed behavior, header selection, routing and
+the existing Jev/OpenAI regressions. No testing bypass is present in runtime code.
+
+Cloudflare's counters are per-location and eventually consistent: this is not
+a strict global request/billing cap. Users behind the same public IP share quota.
+See [Workers Rate Limiting](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/).
+This binding is independent of Cloudflare Access and does not configure or
+disable Access applications/policies.
 
 Wrangler is a development dependency. Runtime code uses standard Web APIs
 without additional packages. The lockfile pins the tooling dependency tree.
@@ -148,9 +180,9 @@ Current deployment: [worker.example.com](https://worker.example.com/).
 Failure/false-caution/other-verdict branches were verified with automated tests,
 not additional paid production judgments or deliberate production key failures.
 
-**Public API warning:** the endpoint has no authentication or rate limiting.
-Anyone can send requests that incur Jev/OpenAI usage charges. Review usage controls
-before wider promotion; deployment alone does not add those controls.
+**API usage warning:** the per-IP limiter reduces repeated calls but does not
+set a global spending cap or replace existing Cloudflare Access. Distributed
+clients may still incur Jev/OpenAI charges. Further usage controls are a separate task.
 
 History remains browser-local and origin-specific: localhost history is not
 automatically copied to workers.dev, or later to a custom domain.

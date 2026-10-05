@@ -7,7 +7,7 @@ import { questions } from '../src/questions.js';
 import { mapJevResult } from '../../judge-api.mjs';
 
 const input = { vehicle: '車', usage: '普段乗り', part: '部品', partDescription: '説明', intent: '意図' };
-const env = { TYPESAFE_API_KEY: 'jev-test', OPENAI_API_KEY: 'openai-test' };
+const env = { TYPESAFE_API_KEY: 'jev-test', OPENAI_API_KEY: 'openai-test', JUDGE_RATE_LIMITER: { limit: async () => ({ success: true }) } };
 const jev = { model: 'jev-1.13.0', answers: Object.fromEntries(Object.keys(questions).map((id, i) =>
   [id, { type: 'score', score: [2.82, 2.33, 2.57, 2.38][i], confidence: 0.8, probabilities: {}, legend: {} }])), usage: {} };
 const comment = { comment: '用途と評価結果が整合しています。', input_assessment: { has_caution: true, note: '効果の裏付けは示されていません。' } };
@@ -41,7 +41,7 @@ test('Jev completes first; exact model, effort, prompt, schema and isolated data
     return Response.json(completed());
   });
   try {
-    const result = await worker.fetch(new Request('http://localhost/api/judge', { method: 'POST', body: JSON.stringify(input) }), env);
+    const result = await worker.fetch(new Request('http://localhost/api/judge', { method: 'POST', headers: { 'CF-Connecting-IP': '192.0.2.1' }, body: JSON.stringify(input) }), env);
     assert.equal(result.status, 200);
     assert.deepEqual(await result.json(), { ...jev, explanation: { status: 'completed', ...comment } });
     assert.equal(calls.length, 2);
@@ -66,7 +66,7 @@ test('OpenAI errors, refusal, truncation and invalid JSON/schema preserve Jev HT
   for (const fail of failures) {
     const upstream = mock.method(globalThis, 'fetch', async url => url.includes('typesafe.ai') ? Response.json(jev) : fail());
     try {
-      const response = await worker.fetch(new Request('http://localhost/api/judge', { method: 'POST', body: JSON.stringify(input) }), env);
+      const response = await worker.fetch(new Request('http://localhost/api/judge', { method: 'POST', headers: { 'CF-Connecting-IP': '192.0.2.1' }, body: JSON.stringify(input) }), env);
       assert.equal(response.status, 200);
       const data = await response.json();
       assert.deepEqual(data, { ...jev, explanation: { status: 'unavailable' } });
@@ -91,7 +91,7 @@ test('failed Jev request never starts OpenAI', async () => {
     return new Response('unavailable', { status: 503 });
   });
   try {
-    const response = await worker.fetch(new Request('http://localhost/api/judge', { method: 'POST', body: JSON.stringify(input) }), env);
+    const response = await worker.fetch(new Request('http://localhost/api/judge', { method: 'POST', headers: { 'CF-Connecting-IP': '192.0.2.1' }, body: JSON.stringify(input) }), env);
     assert.equal(response.status, 502);
     assert.equal(upstream.mock.callCount(), 1);
   } finally { upstream.mock.restore(); }

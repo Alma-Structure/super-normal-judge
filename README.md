@@ -63,6 +63,13 @@ above is still supported. See the [Worker deployment instructions](worker/README
 for authentication, Secrets and direct Wrangler deployment. No remote Git
 repository, custom domain or automatic deployment is configured.
 
+Valid `POST /api/judge` requests are limited by Cloudflare's Workers Rate Limiting
+binding to five attempts per 60 seconds per client IP (`CF-Connecting-IP`). A 429
+response skips both external APIs and asks the user to wait. Static Assets and
+other methods/routes are unaffected. This does not change Cloudflare Access;
+per-location, eventually consistent counters are not a global billing cap.
+See the [Worker rate-limiting notes](worker/README.md#rate-limiting) for tests and limitations.
+
 ## Live score mapping
 
 `judgeModification(input)` in `judge-api.mjs` sends the five required fields to `/api/judge`. `mapJevResult` reads `answers[id].score` for the four fixed question IDs and validates finite numbers in the range 0–3. The Worker preserves Jev's fields and adds a separate `explanation` object.

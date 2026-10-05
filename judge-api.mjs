@@ -37,6 +37,9 @@ export async function judgeModification(input) {
     throw new Error('判定サービスに接続できませんでした。接続とローカルサーバーの起動を確認してください。');
   }
   if (!response.ok) {
+    if (response.status === 429) {
+      throw new Error('判定回数の上限に達しました。1分ほど待ってから再度お試しください。');
+    }
     throw new Error(response.status === 400
       ? '入力内容を確認してください。5項目すべての入力が必要です。'
       : `判定サービスでエラーが発生しました（${response.status}）。時間をおいて再度お試しください。`);

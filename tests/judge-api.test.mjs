@@ -46,7 +46,9 @@ test('POST relative endpoint and handle HTTP, JSON and network errors', async ()
       assert.equal(result.score, 84);
       assert.deepEqual(result.explanation, explanation);
     }
-    for (const status of [400, 500, 502, 504]) {
+    upstream.mock.mockImplementation(async () => new Response('private rate limit details', { status: 429 }));
+    await assert.rejects(judgeModification(input), /判定回数の上限.*1分/);
+    for (const status of [400, 429, 500, 502, 503, 504]) {
       upstream.mock.mockImplementation(async () => new Response('private upstream error', { status }));
       await assert.rejects(judgeModification(input), error => !error.message.includes('private'));
     }
