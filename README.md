@@ -26,7 +26,7 @@ The idea is to consider the context: which car, which part, how the car is used,
 - New live results, including comments and input cautions, are saved in local history. Older mock history remains readable and explicitly marked as mock data. Both live and historical results can generate the existing share card, without comments or cautions.
 - JUDGE AGAIN restores only the five inputs used by the displayed result, including a result reopened from history. A new submission uses only its new API response, never previous scores, comments or error state.
 - A responsive, minimal interface with a shared SVG car symbol and Japanese explanatory text.
-- Plain HTML, CSS, and JavaScript, with no build step or third-party runtime dependencies.
+- Plain HTML, CSS, and JavaScript with no third-party runtime dependencies. Deployment only copies the public files; no frontend compilation is required.
 
 Judgments are not absolute answers. The final decision is yours.
 
@@ -48,13 +48,20 @@ node scripts/dev-server.mjs
 
 Open [http://127.0.0.1:4173](http://127.0.0.1:4173). This dependency-free local server serves only an explicit list of UI files and proxies `/api/judge` to `http://127.0.0.1:8787`. The browser uses a relative API URL; no CORS changes are required. The Worker origin is configured only in `scripts/dev-server.mjs`. Do not serve the entire repository with a generic static server: it contains local secrets in `worker/.dev.vars`. Real judgments send inputs to TypeSafe AI and may incur API usage charges.
 
-## Worker scaffold
+## Cloudflare Workers deployment
 
-An independent Cloudflare Worker lives in [`worker/`](worker/README.md), with
-its own npm dependencies and Wrangler configuration. It currently exposes
-a Jev-backed `POST /api/judge` endpoint connected through the local development proxy. The frontend
-still requires no dependency installation. See the Worker README for setup
-and validation commands.
+A Cloudflare Worker lives in [`worker/`](worker/README.md), with its own development
+dependencies and Wrangler configuration. Phase 3.5 serves the existing frontend
+and `/api/judge` from one workers.dev origin using Workers Static Assets. Wrangler
+automatically copies five allowlisted frontend files into `worker/dist/assets/`;
+the repository and secrets are never public assets. Application code, models,
+prompts, score mapping and UI remain unchanged.
+
+For a production-like local check, `npm --prefix worker run dev` alone now serves
+both the UI and API at `http://127.0.0.1:8787`. The existing two-terminal workflow
+above is still supported. See the [Worker deployment instructions](worker/README.md#direct-deployment-to-workersdev)
+for authentication, Secrets and direct Wrangler deployment. No remote Git
+repository, custom domain or automatic deployment is configured.
 
 ## Live score mapping
 
@@ -89,7 +96,7 @@ node --test tests/*.test.mjs
 npm --prefix worker test
 ```
 
-Tests cover mapping (including the 84% example), score validation, request shape, and error handling without calling Jev. End-to-end verification uses the form and running local Worker. No deployment or production configuration is included.
+Tests cover mapping (including the 84% example), score validation, request shape, error handling, history, sharing, JUDGE AGAIN and the public asset allowlist without calling external APIs. End-to-end verification uses the form and running Worker.
 
 ## Storage and privacy
 

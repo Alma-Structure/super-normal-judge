@@ -1,7 +1,8 @@
 # SUPER NORMAL JUDGE Worker
 
-An independent Cloudflare Worker scaffold for this application. The existing
-static UI continues to run without this directory or its dependencies.
+A Cloudflare Worker for the API and the existing static frontend, served from
+one origin using Workers Static Assets. Frontend source files remain at the
+repository root; no framework or runtime dependency is added.
 
 ## Local development
 
@@ -12,7 +13,9 @@ npm ci
 npm run dev
 ```
 
-Use the local address printed by Wrangler (normally `http://127.0.0.1:8787`):
+Open the local address printed by Wrangler (normally `http://127.0.0.1:8787`)
+for the complete UI and API. The existing two-server proxy workflow also remains
+available. API checks:
 
 ```sh
 curl -i http://127.0.0.1:8787/api/judge -H 'Content-Type: application/json' --data-binary @examples/judge.json
@@ -36,7 +39,8 @@ may incur usage charges, even though the Worker runs locally.
 `POST /api/judge` requires non-empty strings for `vehicle`, `usage`, `part`,
 `partDescription`, and `intent`. Invalid JSON, missing fields and whitespace-only
 strings return `400` without calling Jev. Other methods on this path return `405`
-with `Allow: POST`; all other paths (including the former `/health`) return `404`.
+with `Allow: POST`. Known frontend assets are served directly; unknown paths
+(including the former `/health`) return `404`.
 
 ## Scope
 
@@ -64,8 +68,8 @@ with HTTP 200. Success returns `status: "completed"` and the structured comment.
 No OpenAI error details or credentials are exposed. The existing equal-weight
 percentage formula is used only to inform OpenAI, never to let it assign scores.
 
-There is no Stripe, CORS policy, rate limiting,
-authentication, storage binding, static asset hosting, CI or automatic deployment.
+There is no Stripe, CORS policy, rate limiting, authentication, storage binding,
+CI or automatic deployment.
 
 Wrangler is a development dependency. Runtime code uses standard Web APIs
 without additional packages. The lockfile pins the tooling dependency tree.
@@ -81,15 +85,80 @@ Tests use Node's built-in runner with mocked upstream responses, not real Jev.
 Use the first curl command above to inspect live model, answers, scores,
 confidence, probabilities, legend and usage.
 
-This bundles the Worker with `wrangler deploy --dry-run` without publishing it.
-To deploy intentionally, authenticate with Cloudflare, review the Worker name
-and configuration, then run `npm run deploy`. No deployment is performed as
-part of setup or validation.
+`npm run check` runs `wrangler deploy --dry-run` without publishing anything.
+Wrangler's custom build automatically runs `../scripts/build-assets.mjs` for
+local development, dry runs, and deployments. It copies only these five files
+to the ignored `dist/assets/` directory, preserving their existing URLs:
+
+- `index.html`
+- `app.js`
+- `judge-api.mjs`
+- `styles.css`
+- `assets/super-normal.svg`
+
+The repository, local secrets, tests, documentation, and Worker source are never
+included in public assets. `/api/*` always runs the Worker first; unmatched paths
+are not rewritten to the homepage. The API code does not need an assets binding.
+
+## Direct deployment to workers.dev
+
+From this directory, authenticate and verify the account before deploying:
+
+```sh
+npx wrangler login
+npx wrangler whoami
+npm run deploy -- --secrets-file .dev.vars
+```
+
+The first deployment explicitly uploads `TYPESAFE_API_KEY` and `OPENAI_API_KEY`
+from the ignored `.dev.vars` as encrypted Worker Secrets, not ordinary `vars`
+or public assets. Keep only these intended keys in that file. Never print its
+contents or put secret values in command arguments. The file itself is not served.
+Subsequent code-only deployments use `npm run deploy`; existing Secrets are
+preserved. For a deliberate key update, use `npx wrangler secret put TYPESAFE_API_KEY`
+or `npx wrangler secret put OPENAI_API_KEY` and enter the value at the hidden prompt.
+`npx wrangler secret list` lists names, not values.
+
+The configured Worker name is `super-normal-judge-worker`. `workers_dev: true`
+enables its workers.dev address; version preview URLs are disabled. No custom
+domains, DNS records, remote Git repository, Git integration or CI/CD are needed.
+Use the exact HTTPS URL printed by Wrangler to open the deployed app.
+
+Current deployment: [worker.example.com](https://worker.example.com/).
+
+### Phase 3.5 verification (2026-10-05)
+
+- All 22 automated tests passed (14 frontend/assets, 8 Worker), including OpenAI
+  failure fallback, false caution, legacy history, verdict boundaries and input-only retry.
+- Wrangler dry run passed. The five deployed assets match source byte-for-byte;
+  no application or API implementation files changed.
+- One local and one deployed UI judgment called the real APIs successfully.
+  The deployed sample returned raw scores `2.59, 2.92, 2.66, 2.46`: the unchanged
+  formula gives `89%`, labeled SUPER NORMAL. Comment and caution were displayed.
+- Reloading the deployed page and opening HISTORY restored that result and its
+  comment/caution. JUDGE AGAIN restored all five inputs without the previous result.
+- SHARE RESULT generated the existing 1080 × 1350 PNG, without comment/caution.
+  The in-app browser did not report a download completion event after DOWNLOAD PNG;
+  file-save completion and the OS share sheet still need a normal-browser check.
+- Public assets returned 200; invalid input 400; GET `/api/judge` 405; unknown
+  paths and local-secret/source-file paths 404. These checks made no extra API calls.
+- Both remote keys were confirmed as `secret_text`. Local secrets are Git-ignored;
+  their values were absent from tracked files, build output and fetched public assets.
+
+Failure/false-caution/other-verdict branches were verified with automated tests,
+not additional paid production judgments or deliberate production key failures.
+
+**Public API warning:** the endpoint has no authentication or rate limiting.
+Anyone can send requests that incur Jev/OpenAI usage charges. Review usage controls
+before wider promotion; deployment alone does not add those controls.
+
+History remains browser-local and origin-specific: localhost history is not
+automatically copied to workers.dev, or later to a custom domain.
 
 Keep future local secrets in `.dev.vars`, which is ignored by Git; configure
 deployed secrets using Wrangler's secret management. Do not put secret values
-in source files or `wrangler.jsonc`. If hosting the static UI later, publish
-only its required files, not this Worker directory or the entire repository.
+in source files or `wrangler.jsonc`. Never change the assets directory to the
+repository root or Worker source directory.
 
 Configuration reference: [Cloudflare Wrangler documentation](https://developers.cloudflare.com/workers/wrangler/configuration/).
 
