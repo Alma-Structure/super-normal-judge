@@ -142,11 +142,11 @@ function renderResult(result) {
     <div class="result-details">
       <div>
         ${live ? renderExplanation(result.explanation) : `<p class="summary">${escapeHtml(result.summary)}</p>`}
-        <p class="meta">${escapeHtml(result.input.vehicle)}<br>${escapeHtml(result.input.part)}${result.input.usage ? `<br>${escapeHtml(result.input.usage)}` : ''}</p>
       </div>
       <div>
         <p class="eyebrow">Evaluation factors</p>
         <div class="factors">${factors}</div>
+        <p class="meta"><strong class="meta-part">${escapeHtml(result.input.part)}</strong><br>${escapeHtml(result.input.vehicle)}${result.input.usage ? `<br>${escapeHtml(result.input.usage)}` : ''}</p>
         <div class="result-actions"><button class="primary" id="share-button">SHARE RESULT</button><button class="secondary" id="judge-again">JUDGE AGAIN</button></div>
       </div>
     </div>

@@ -43,6 +43,15 @@ const result = {
   factors: [{ label: 'Original character', rawScore: 2.82, score: 94 }]
 };
 
+test('result metadata follows chart, precedes actions and emphasizes part first', () => {
+  context.renderResult(result);
+  const chart = app.innerHTML.indexOf('class="factors"');
+  const metadata = app.innerHTML.indexOf('class="meta"');
+  const actions = app.innerHTML.indexOf('class="result-actions"');
+  assert.ok(chart < metadata && metadata < actions);
+  assert.match(app.innerHTML, /<strong class="meta-part">部品<\/strong><br>車<br>普段乗り/);
+});
+
 test('true caution is rendered, false caution is hidden, text is escaped', () => {
   context.renderResult({ ...result, explanation: {
     status: 'completed', comment: '<script>unsafe</script>',
