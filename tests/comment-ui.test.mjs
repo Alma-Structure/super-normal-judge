@@ -105,6 +105,7 @@ test('history round-trip preserves explanation and false caution remains hidden'
   }
   context.renderHistory();
   assert.match(app.innerHTML, /SUPER NORMAL/);
+  assert.match(app.innerHTML, /<span class="history-main"><strong>部品<\/strong><span>車<\/span><\/span>/);
 });
 
 test('old Jev and mock history render without adding an OpenAI error or rewriting data', () => {

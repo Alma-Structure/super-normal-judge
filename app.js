@@ -189,7 +189,7 @@ function renderHistory() {
     const verdict = getVerdict(item);
     return `<button class="history-item" data-history-id="${item.id}" style="--item-color:${verdict.color}">
       <span class="history-date">${formatDate(item.judgedAt)}</span>
-      <span class="history-main"><strong>${escapeHtml(item.input.vehicle)}</strong><span>${escapeHtml(item.input.part)}</span></span>
+      <span class="history-main"><strong>${escapeHtml(item.input.part)}</strong><span>${escapeHtml(item.input.vehicle)}</span></span>
       <span class="history-verdict">${verdict.label}<b>${item.score}%</b></span>
     </button>`;
   }).join('')}</div>` : '<p class="empty">まだ判定履歴はありません。</p>';
