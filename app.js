@@ -195,8 +195,7 @@ function renderHistory() {
   }).join('')}</div>` : '<p class="empty">まだ判定履歴はありません。</p>';
   app.innerHTML = `<section class="screen">
     <div class="section-head"><div><p class="eyebrow">Local archive</p><h1>HISTORY</h1></div>
-    <p class="local-note">この端末にのみ保存されています。<br>アカウントやクラウド同期は使用しません。</p></div>
-    <p class="form-note">入力内容・判定結果・判定コメントをこのブラウザ内に保存します。過去のモック判定も含まれます。</p>
+    <p class="local-note">履歴はこのブラウザにのみ保存されます。<br>他の端末やブラウザには同期されません。</p></div>
     ${list}
     ${history.length ? '<p style="margin-top:28px;text-align:right"><button class="danger-link" id="clear-history">履歴をすべて削除</button></p>' : ''}
   </section>`;
