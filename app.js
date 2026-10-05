@@ -226,6 +226,23 @@ function formatDate(iso) {
   return new Intl.DateTimeFormat('ja-JP', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).format(new Date(iso)).replaceAll('/', '-');
 }
 
+function fitShareText(ctx, text, maxWidth) {
+  if (ctx.measureText(text).width <= maxWidth) return text;
+  const ellipsis = '…';
+  if (ctx.measureText(ellipsis).width > maxWidth) return '';
+  // Keep emoji and combining characters intact when shortening the label.
+  const segments = Array.from(new Intl.Segmenter('ja', { granularity: 'grapheme' }).segment(text), item => item.segment);
+  let low = 0;
+  let high = segments.length;
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    const candidate = segments.slice(0, middle).join('') + ellipsis;
+    if (ctx.measureText(candidate).width <= maxWidth) low = middle;
+    else high = middle - 1;
+  }
+  return segments.slice(0, low).join('') + ellipsis;
+}
+
 async function drawShareCard(result) {
   const canvas = document.createElement('canvas');
   canvas.width = 1080; canvas.height = 1350;
@@ -237,7 +254,8 @@ async function drawShareCard(result) {
   ctx.letterSpacing = `${56 * -0.04}px`;
   ctx.fillStyle = '#151515'; ctx.font = '800 56px Arial'; ctx.fillText('SUPER NORMAL', 90, 130); ctx.fillText('JUDGE', 90, 130 + 56 * 0.9);
   ctx.letterSpacing = '0px';
-  ctx.font = '700 31px Arial'; ctx.fillText(result.input.part.slice(0, 34), 90, 335);
+  ctx.font = '700 31px Arial';
+  ctx.fillText(fitShareText(ctx, result.input.part, canvas.width - 90 * 2), 90, 335);
   ctx.font = '400 25px Arial'; ctx.fillStyle = '#6d6d68'; ctx.fillText(result.input.vehicle.slice(0, 45), 90, 380);
   ctx.letterSpacing = `${78 * -0.07}px`;
   ctx.fillStyle = verdict.color; ctx.font = '800 78px Arial'; ctx.fillText(verdict.label, 90, 570);

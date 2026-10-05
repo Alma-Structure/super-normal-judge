@@ -149,6 +149,21 @@ test('storage failure does not throw away the result', () => {
   } finally { context.localStorage.setItem = original; }
 });
 
+test('share text fits measured width including ellipsis without splitting graphemes', () => {
+  const segments = text => Array.from(new Intl.Segmenter('ja', { granularity: 'grapheme' }).segment(text), item => item.segment);
+  const ctx = { measureText(text) {
+    return { width: segments(text).reduce((sum, char) => sum + (char === 'i' ? 5 : 31), 0) };
+  } };
+  assert.equal(context.fitShareText(ctx, '感度MAX', 900), '感度MAX');
+  assert.equal(context.fitShareText(ctx, 'i'.repeat(50), 900), 'i'.repeat(50));
+  assert.equal(context.fitShareText(ctx, '車'.repeat(29), 899), '車'.repeat(29));
+  const shortened = context.fitShareText(ctx, '車'.repeat(34), 900);
+  assert.equal(shortened, '車'.repeat(28) + '…');
+  assert.ok(ctx.measureText(shortened).width <= 900);
+  assert.equal(context.fitShareText(ctx, '👨‍👩‍👧‍👦か\u3099車車', 93), '👨‍👩‍👧‍👦か\u3099…');
+  assert.equal(context.fitShareText(ctx, '車車', 31), '…');
+});
+
 test('share-card drawing ignores explanation data entirely', async () => {
   const text = [];
   const canvas = { width: 0, height: 0, getContext: () => ({
