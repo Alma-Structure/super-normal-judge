@@ -30,6 +30,23 @@ The idea is to consider the context: which car, which part, how the car is used,
 
 Judgments are not absolute answers. The final decision is yours.
 
+## Specifications
+
+This README describes the current application; [the Worker README](worker/README.md)
+documents the current API, local development, and deployment procedures.
+
+Detailed specifications for upcoming changes live in `docs/specs/`:
+
+- [Payment & JUDGE Lifecycle — v0.1](docs/specs/payment-judge-lifecycle-v0.1.md):
+  the implementation target for per-JUDGE payments, state management, recovery,
+  completion, and retention. **Not yet implemented**: Stripe, D1, and the lifecycle
+  endpoints in this document are not part of the current application.
+
+Keep the detailed requirements in the linked specification rather than copying
+them into this README. Its version identifies the specification, not deployment
+status. Update the implementation status and current-feature documentation when
+the corresponding functionality is implemented and verified.
+
 ## Run locally
 
 Use Node.js 22 or newer. First start the Worker in one terminal (see [secret setup](worker/README.md)):

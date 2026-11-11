@@ -4,6 +4,12 @@ A Cloudflare Worker for the API and the existing static frontend, served from
 one origin using Workers Static Assets. Frontend source files remain at the
 repository root; no framework or runtime dependency is added.
 
+For the **not-yet-implemented** payment and JUDGE lifecycle changes, see the
+[Payment & JUDGE Lifecycle v0.1 specification](../docs/specs/payment-judge-lifecycle-v0.1.md).
+That document defines a future implementation target; the API and operational
+instructions below describe the current Worker. Stripe, D1, and the lifecycle
+endpoints are not implemented yet.
+
 ## Local development
 
 From this directory, using Node.js 22 or newer and npm:
