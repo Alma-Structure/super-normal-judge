@@ -194,6 +194,10 @@ resume_token
 
 Workerは`request_id`によってJUDGE作成を冪等化する。
 
+初回作成時に、用途を区別したHMAC-SHA-256による `request_id_hmac` と鍵バージョンを保存し、一意制約で並行作成も防ぐ。鍵はWorker Secretで管理し、入力内容・IP・ブラウザ識別子はHMACの材料に含めない。鍵更新時も保持中の旧HMACを照合できるようにする。
+
+terminal stateでは生の `request_id` を削除し、再作成防止用HMACは最小処理記録と同じ2年間保持する。terminalの照合値に一致する作成要求は拒否し、新しいJUDGE・Stripe Sessionや過去の内容を返さない。このHMACを再開・完了確認の認証には使わない。2年後の削除以降は、この方式による古い作成要求の識別は保証しない。
+
 同一 `request_id` による正当な再送は既存JUDGEを再利用する。Checkout SessionがD1に紐付け済みなら既存Sessionを使い、未紐付けならSection 7.2に従って同一JUDGEのSession作成を復旧する。
 
 同一 `request_id` で `resume_token` または5入力のいずれかが初回と異なる要求は拒否し、既存JUDGEを返さない。
@@ -230,7 +234,7 @@ SUPER NORMAL JUDGE側ではカード番号を取得・保存しない。
 
 Stripe Checkout SessionはJUDGEごとに作成する。
 
-`judge_id`を`client_reference_id`またはmetadata等を利用してStripe側と確実に紐付ける。
+`judge_id`を `client_reference_id` に設定してStripe側と確実に紐付ける。Session IDが未保存の場合の照合にも使用する。
 
 `resume_token`はStripeへ送信しない。
 
@@ -244,11 +248,23 @@ checkout-session:{judge_id}
 
 等、同一JUDGEについて同じSession作成処理が重複しないキーとする。
 
-Checkout Sessionの有効期限は30分とする。
+Stripe Sessionの `expires_at` は、D1で初回作成時に確定したJUDGEの `created_at + 45 minutes` として事前固定する。Session作成要求（同一キーの再送を含む）は `created_at + 14 minutes` 未満に送信する。StripeのSession作成時点から最低30分という制約に対し約1分の余裕を設けるが、通信遅延で受付条件を満たさない場合も期限やキーを変更して作り直さない。JUDGE側の支払い操作停止・期限切れ候補は引き続き `created_at + 30 minutes` とする。
 
 初回のStripe呼び出し前に、作成に使う確定パラメータ（期限を含む）と冪等キーをD1で再利用できるようにする。Session IDが未保存の場合は、同じJUDGE、同じパラメータ、同じキーで、Stripeの冪等性が有効な範囲内かつ作成期限内で復旧する。StripeからSessionを確認できたら、そのJUDGEとの紐付けをD1に永続化してからブラウザへ返す。並行する要求も同じキーを使い、同一JUDGEに別Sessionを紐付けない。
 
 同一キーによる再送で結果を確定できない場合や冪等性の有効範囲を過ぎた場合は、既存Sessionの有無をStripe側で照合する。既存Sessionの有無が確定するまで、新しいキーでのSession自動作成や、有効範囲を過ぎた同一キーの再利用を行わない。照合できず自動復旧を続けられない場合は、決済画面への進行を止め、「決済の準備を復旧できませんでした。再決済せず、JUDGE IDを添えてお問い合わせください」等を案内する。
+
+14分の送信期限以降は、既存結果の取得を目的としてもSession作成POSTを再送しない。同じIdempotency Keyでも未実行なら作成要求となるため、照合専用として扱わない。復旧は以下の読み取りで行う。
+
+- 同じStripeアカウント・test/live環境で `GET /v1/checkout/sessions` を使用し、`created` の範囲で候補を絞り、`limit`・`starting_after`・`has_more` に従って全ページを照合する。時刻差や送信後の処理遅延を考慮し、14分の送信期限をSession作成時刻の厳密な上限としない。statusで候補を除外しない。
+- 一覧APIには `client_reference_id`・metadata・Idempotency Keyによる直接の絞り込みがないため、返されたSessionの `client_reference_id` とJUDGE IDをWorker側で照合する。
+- 候補が1件なら `GET /v1/checkout/sessions/:id` で現在状態を取得し、JUDGE ID、環境、mode、金額・通貨、固定期限等との整合を確認する。D1のSession IDが未設定または同一IDであることを条件に紐付け、別IDを上書きしない。
+- 復旧後は決済済みならSection 7.3、30分以降ならSection 14.1に従う。支払い再開は30分未満かつ未決済のopen Sessionに限る。
+- 署名検証済みWebhookのSession IDや、補助的な `GET /v1/events` の決済完了・期限切れイベントからも候補を得られる。イベント一覧は過去30日までであり、未決済open Sessionの存在確認をイベントの有無だけに依存しない。候補は同じ個別取得・照合を経る。
+
+0件、複数件、照合不一致、ページ取得未完了、API障害、決済状態不明の場合は自動復旧を保留する。一覧に見つからないことを未作成の証明とせず、同じJUDGEに新しいSessionを作成しない。照合は通常の状態ポーリングと分け、期限切れ確定処理やサポートで再確認する。解決しない場合は上記の問い合わせ案内とし、データ削除を保留する。
+
+API仕様の参照: [Session一覧](https://docs.stripe.com/api/checkout/sessions/list)、[Session取得](https://docs.stripe.com/api/checkout/sessions/retrieve)、[冪等性](https://docs.stripe.com/api/idempotent_requests)、[イベント一覧](https://docs.stripe.com/api/events/list)。
 
 ## 7.3 Payment Confirmation
 
@@ -473,7 +489,11 @@ min(10 seconds, internal deadlineまでの残り時間)
 
 Cloudflare側の30秒制約に対し、少なくとも約3秒を安全余白として確保する。
 
-`comment_status = pending`のまま所定時間を超えた場合は`failed`へ復旧できるようにする。
+Jev成功結果の保存と同じD1更新で `result_ready`、`comment_status = pending`、`comment_started_at` を確定し、その後OpenAIを呼ぶ。pendingの復旧期限は `comment_started_at + 15 seconds` とする。これはAPIタイムアウトの延長ではなく、通常の成功・失敗保存が途切れた場合の復旧期限である。
+
+認証済みの状態取得API（リロード復帰を含む）とCronは同じ復旧条件を使用する。現在も `result_ready + pending` で、観測した `processing_attempt_id` と `comment_started_at` が一致し、開始から15秒以上経過している場合だけ、条件付きで `failed` へ更新する。状態取得APIは更新後のD1状態を返し、RESULT表示のためにCronを待たせない。D1更新失敗時はブラウザだけで失敗確定とせず、状態取得を再試行する。
+
+OpenAI成功・失敗の保存側も同じattemptとpending状態を条件とし、成功保存は処理期限内に限る。復旧済み・terminal移行済みの場合は遅延レスポンスを書き戻さない。通常の失敗では15秒を待たずfailedを保存し、全体約27秒の期限にはD1への確定保存も含める。Jev結果は保持し、コメント確定後だけRESULTを表示する。
 
 OpenAI失敗時はJev判定結果のみRESULTとして提供する。
 
@@ -615,6 +635,8 @@ created_at + 30 minutes
 
 この時刻を過ぎた `pending_payment` は期限切れ確定の候補とし、Section 15の確定処理でStripeのCheckout Sessionを確認する。
 
+Stripeの自然失効はJUDGEの作成基準時刻から45分であり、30分は厳密な決済停止時刻ではない。支払い操作停止後でもexpireより先に決済が成立した場合は、以下に従って同じJUDGEを継続する。
+
 - 決済済みを確認した場合は、決済確認と同じ条件付き遷移で `paid` を反映して同一JUDGEを継続する。
 - Sessionが `open` かつ `unpaid` ならexpireする。expireが成功しない場合はStripeの現在状態を再確認する。
 - 照会失敗、Session作成結果不明、決済状態未確定の場合は、期限切れ確定とデータ削除を保留して後で照合する。
@@ -688,6 +710,7 @@ Cronは、アクセスされなくなったJUDGEの物理的なクリーンア�
 - 期限切れ`retryable`
 - staleな `processing`。Sections 9.4・14.2に従い、アクセスがなくても復旧または期限切れ処理を行う
 - 期限切れ`result_ready`
+- `result_ready + comment pending` の15秒超過。Section 10.2と同じ条件付き復旧を行う
 - 有効期限を過ぎた `complete` 再送認証用ハッシュ
 - 保存期限2年を超えた最小処理記録
 
@@ -707,6 +730,8 @@ D1をJUDGE状態の正本とする。
 ```text
 judge_id
 request_id
+request_id_hmac
+request_id_hmac_key_version
 ```
 
 ## Authentication
@@ -850,6 +875,8 @@ Stripe Session creation retry parameters and idempotency key
 
 最小限の取引・処理記録は2年間保持する。
 
+Section 6の再作成防止用HMACと鍵バージョンも同じ記録の保持・削除時期に従う。生のrequest_idは保持せず、この照合情報は完全な匿名情報として扱わない。
+
 例:
 
 ```text
@@ -885,7 +912,7 @@ Behavior:
 - inputs保存
 - Stripe Checkout Sessionを作成し、D1へ紐付け後に返す。作成途中の再送・結果不明はSections 6・7.2に従う
 - `pending_payment`
-- Checkout Session expiry 30分
+- Checkout Session expires_atはJUDGEのcreated_at + 45分、作成POSTの送信は14分未満。JUDGEの支払い操作停止は30分
 
 Rate Limit:
 
@@ -1016,6 +1043,8 @@ Stripe決済イベント受信。
 Authentication:
 Stripe webhook signature verification。
 
+未加工の本文と `Stripe-Signature`、Webhook用Secretで署名と時刻を検証する。Cloudflare Accessの実際の適用範囲はデプロイ前に管理画面等で確認し、必要な場合だけ `/api/stripe/webhook` に限定した例外を設定する。Worker全体・`/api/*`全体の保護は解除しない。Access例外は署名検証の代替ではない。リポジトリのWrangler設定だけでAccessの適用範囲を確定しない。
+
 Application Rate Limit:
 なし。
 
@@ -1145,7 +1174,9 @@ active JUDGE credentialsもブラウザ側に保持するが、HISTORYとは用�
 - WebhookがFast pathより先に到着
 - Webhook重複
 - payment verify通信失敗
-- Checkout Session 30分期限切れ
+- Sessionの固定45分期限と14分の作成送信期限、JUDGE側30分の操作停止・期限切れ候補判定、および決済とexpireの競合
+- 14分以降のSession ID欠落を一覧・個別取得で復旧。0件・複数件・照合失敗でも作成POSTを送らない
+- Webhook経路のAccess例外の必要性、正規署名POSTの到達、不正署名の拒否、他経路の保護維持
 - D1行作成後のStripe呼び出し失敗、およびStripe作成成功後の応答消失・D1紐付け失敗から、同じJUDGE・パラメータ・キーで復旧
 - Stripe側の作成結果を確認できない場合、新規キーでSessionを自動作成せず利用者へ案内
 - 期限超過時にWebhook未着でもStripeで決済済みならJUDGEを継続。失効済みかつ未決済の場合だけ期限切れを確定
@@ -1176,7 +1207,7 @@ active JUDGE credentialsもブラウザ側に保持するが、HISTORYとは用�
 - API失敗
 - 10秒timeout
 - 内部27秒deadline
-- comment pending stale復旧
+- comment_started_atから15秒で状態取得APIとCronによるpending復旧。Cronを待たずRESULTへ進み、遅延レスポンスがfailedやterminalを上書きしない
 - OpenAI失敗でもJev RESULTを表示
 
 ## RESULT / HISTORY
@@ -1193,6 +1224,7 @@ active JUDGE credentialsもブラウザ側に保持するが、HISTORYとは用�
 - 通常ログとエラーログに `resume_token` と認証ヘッダーの値が含まれない
 - RESULT再配送
 - HISTORY重複防止
+- terminalで生のrequest_idを削除した後も、2年間保持するHMACにより古い作成要求を拒否。並行作成・鍵更新時も二重作成を防ぎ、保持期間終了後の削除を確認
 - result_ready 24時間期限切れ
 
 ## Rate Limits
@@ -1220,6 +1252,7 @@ cancel                       3 / 60 sec / JUDGE
 Jev timeout                  15 sec
 processing stale             20 sec
 OpenAI timeout               max 10 sec
+comment pending stale        15 sec
 background internal deadline approx. 27 sec
 polling interval             approx. 1 sec
 Cron                         every 15 min
@@ -1262,7 +1295,7 @@ Cron                         every 15 min
 - 完了後の `/complete` 再送確認専用ハッシュの用途、24時間の有効期間、期限後の削除
 - 期限経過後は15分間隔のCronで定期的に物理削除すること
 - 「最大24時間保存」等、期限時刻と物理削除時刻を同一視する表現を修正すること
-- 最小限の取引・処理記録を2年間保持すること
+- 最小限の取引・処理記録と再作成防止用HMACを2年間保持すること
 
 ## Browser storage
 
