@@ -1,4 +1,7 @@
-import { judgeModification } from './judge-api.mjs';
+import {
+  judgeModification, paymentEnabled, readActiveJudge, prepareActiveJudge, rememberJudgeId,
+  clearCanceledJudge, paymentRequest, loadStripe
+} from './judge-api.mjs';
 
 const app = document.querySelector('#app');
 const STORAGE_KEY = 'super-normal-judge-history-v01';
@@ -92,6 +95,16 @@ async function handleSubmit(event) {
     return;
   }
   judging = true;
+  try {
+    if (await paymentEnabled()) {
+      await startPayment(input);
+      return;
+    }
+  } catch (error) {
+    judging = false;
+    renderInput(input, error.message);
+    return;
+  }
   document.querySelectorAll('[data-nav]').forEach(button => { button.disabled = true; });
   renderJudging();
   try {
@@ -331,3 +344,244 @@ document.addEventListener('keydown', event => {
 });
 
 navigate('input');
+if (typeof fetch === 'function') {
+  paymentEnabled().then(enabled => {
+    if (!enabled || judging || !readActiveJudge()) return;
+    judging = true;
+    return startPayment();
+  }).catch(() => {});
+}
+
+async function startPayment(input) {
+  let record;
+  try {
+    record = input ? await prepareActiveJudge(input) : readActiveJudge();
+    if (!record) {
+      judging = false;
+      navigate('input');
+      return;
+    }
+    const initial = record.judge_id ? await paymentRequest(record, 'status') : null;
+    const resumeCheckout = !initial || ['checkout_available', 'checkout_preparing'].includes(initial.payment_state);
+    const data = resumeCheckout ? await paymentRequest(record, 'create') : initial;
+    if (data.judge_id) record = await rememberJudgeId(record, data.judge_id);
+    await renderPayment(record, data);
+  } catch (error) {
+    if (!record) throw error;
+    renderPaymentNotice(record, error.message, true);
+  }
+}
+
+function renderPaymentNotice(record, message, retry = false, watch = false) {
+  app.innerHTML = `<section class="screen"><h1>決済状況</h1>
+    <p role="status">${escapeHtml(message)}</p>
+    ${record.judge_id ? `<p>JUDGE ID <code>${escapeHtml(record.judge_id)}</code></p>` : ''}
+    ${retry ? '<button class="secondary" id="resume-payment">決済状況を再確認</button>' : ''}
+  </section>`;
+  const resume = document.querySelector('#resume-payment');
+  let timer;
+  resume?.addEventListener('click', () => {
+    clearTimeout(timer);
+    resume.disabled = true;
+    startPayment().catch(error => renderPaymentNotice(record, error.message, true, watch));
+  });
+  if (watch && resume && record.judge_id) {
+    const check = async () => {
+      let delay = 1000;
+      try {
+        const next = await paymentRequest(record, 'status');
+        if (!resume.isConnected || resume.disabled) return;
+        if (next.status === 'paid') {
+          await renderPayment(record, next);
+          return;
+        }
+      } catch {
+        delay = 60000;
+      }
+      if (resume.isConnected && !resume.disabled) timer = setTimeout(check, delay);
+    };
+    timer = setTimeout(check, 1000);
+  }
+}
+
+async function renderPayment(record, data) {
+  if (data.status === 'canceled') {
+    await clearCanceledJudge(record);
+    judging = false;
+    navigate('input', record);
+    return;
+  }
+  if (data.status === 'paid') {
+    renderPaymentNotice(record, '100円の支払いを確認しました。');
+    return;
+  }
+  if (!data.checkout) {
+    const expiration = data.payment_state === 'expiration_pending';
+    renderPaymentNotice(record, expiration ? '支払い操作の期限を過ぎました。支払い状況の確定をお待ちください。' :
+      '決済の準備を復旧できませんでした。再決済せず、JUDGE IDを添えてお問い合わせください。', true, true);
+    return;
+  }
+
+  app.innerHTML = `<section class="screen"><h1>1 JUDGE · 100円（税込）</h1>
+    <div id="express-checkout"></div>
+    <p id="payment-message" role="status">決済方法を確認しています…</p>
+    <p id="wallet-feedback" role="status" hidden></p>
+    <button class="secondary" id="cancel-payment">キャンセル</button>
+    <button class="secondary" id="verify-payment" hidden>支払い状況を確認</button>
+    <p>JUDGE ID <code>${escapeHtml(record.judge_id)}</code></p>
+  </section>`;
+  const container = document.querySelector('#express-checkout');
+  const message = document.querySelector('#payment-message');
+  const walletFeedback = document.querySelector('#wallet-feedback');
+  const cancel = document.querySelector('#cancel-payment');
+  const verify = document.querySelector('#verify-payment');
+  let element;
+  let finished = false;
+  let busy = false;
+  let timer;
+
+  const finish = async next => {
+    if (finished) return;
+    finished = true;
+    clearTimeout(timer);
+    element?.destroy();
+    await renderPayment(record, next);
+  };
+  const schedulePoll = (delay = 1000) => {
+    if (!finished) timer = setTimeout(poll, delay);
+  };
+  const poll = async () => {
+    if (finished) return;
+    try {
+      const next = await paymentRequest(record, 'status');
+      if (finished) return;
+      if (next.status !== 'pending_payment' || next.payment_state !== 'checkout_available') {
+        await finish(next);
+        return;
+      }
+      schedulePoll();
+    } catch {
+      if (finished) return;
+      message.textContent = '決済状況を確認できません。通信が回復するまでお待ちください。';
+      schedulePoll(60000);
+    }
+  };
+  const setBusy = value => {
+    busy = value;
+    cancel.disabled = value;
+  };
+
+  cancel.addEventListener('click', async () => {
+    if (busy || finished) return;
+    setBusy(true);
+    container.hidden = true;
+    try {
+      await finish(await paymentRequest(record, 'cancel'));
+    } catch (error) {
+      if (!finished) {
+        message.textContent = error.message;
+        verify.hidden = false;
+      } else {
+        renderPaymentNotice(record, error.message, true);
+      }
+    }
+  });
+  const verifyPayment = async () => {
+    if (finished || verify.disabled) return;
+    verify.disabled = true;
+    message.textContent = 'Stripeで支払い状況を確認しています…';
+    try {
+      const next = await paymentRequest(record, 'payment/verify');
+      if (finished) return;
+      if (next.status === 'paid' || next.status === 'canceled' || next.payment_state === 'expiration_pending') {
+        await finish(next);
+      } else if (next.payment_confirmation === 'unpaid') {
+        verify.hidden = true;
+        container.hidden = false;
+        message.textContent = '未決済を確認しました。支払いまたはキャンセルを選択できます。';
+        setBusy(false);
+      }
+    } catch {
+      // Keep the same JUDGE locked until Stripe confirms the outcome.
+    } finally {
+      if (!finished && busy) {
+        message.textContent = '支払い状況が未確定です。再決済せず、支払い状況を確認してください。';
+        verify.hidden = false;
+      }
+      verify.disabled = false;
+    }
+  };
+  verify.addEventListener('click', verifyPayment);
+  schedulePoll();
+
+  try {
+    const Stripe = await loadStripe();
+    if (finished) return;
+    const checkout = Stripe(data.checkout.publishable_key).initCheckoutElementsSdk({
+      clientSecret: data.checkout.client_secret
+    });
+    const loaded = await checkout.loadActions();
+    if (finished) return;
+    if (loaded.type !== 'success') throw new Error();
+    element = checkout.createExpressCheckoutElement({
+      layout: { maxColumns: 2, maxRows: 0, overflow: 'never' },
+      paymentMethods: {
+        applePay: 'always',
+        googlePay: 'always',
+        link: 'never',
+        paypal: 'never',
+        amazonPay: 'never',
+        klarna: 'never'
+      }
+    });
+    element.on('ready', ({ availablePaymentMethods }) => {
+      message.textContent = availablePaymentMethods?.applePay || availablePaymentMethods?.googlePay ? '' :
+        'この環境ではApple PayまたはGoogle Payを利用できないため、購入できません。';
+    });
+    element.on('loaderror', () => {
+      if (!finished && !busy) message.textContent = '決済画面を読み込めませんでした。';
+    });
+    element.on('cancel', () => {
+      if (finished || busy || !walletFeedback.hidden) return;
+      walletFeedback.textContent = '支払いの承認を受け取る前にウォレットが閉じました。';
+      walletFeedback.hidden = false;
+    });
+    element.on('confirm', async event => {
+      if (finished || busy || !['apple_pay', 'google_pay'].includes(event.expressPaymentType)) {
+        event.paymentFailed({ reason: 'fail' });
+        return;
+      }
+      setBusy(true);
+      walletFeedback.hidden = true;
+      let failure = '';
+      try {
+        const result = await loaded.actions.confirm({
+          expressCheckoutConfirmEvent: event,
+          redirect: 'if_required',
+          returnUrl: new URL('/', window.location.origin).href
+        });
+        if (result.type === 'error') {
+          const code = result.error?.code;
+          failure = typeof code === 'string' && /^[a-z0-9_]{1,64}$/.test(code) ? code : 'confirmation_error';
+        }
+      } catch (error) {
+        const detail = typeof error?.message === 'string' ? error.message : '';
+        if (/return[_ ]?url/i.test(detail)) failure = 'return_url_error';
+        else if (/e-?mail/i.test(detail)) failure = 'email_error';
+        else if (/billing address/i.test(detail)) failure = 'billing_address_error';
+        else if (/unhandled|confirm event/i.test(detail)) failure = 'confirm_event_error';
+        else failure = error?.name === 'IntegrationError' ? 'stripe_integration_error' : 'confirmation_interrupted';
+      }
+      if (finished) return;
+      if (failure) {
+        walletFeedback.textContent = `ウォレットの決済確定でエラーが発生しました（${failure}）。`;
+        walletFeedback.hidden = false;
+      }
+      container.hidden = true;
+      await verifyPayment();
+    });
+    element.mount(container);
+  } catch {
+    if (!finished) message.textContent = '決済画面を読み込めませんでした。キャンセルするか、ページを再読み込みしてください。';
+  }
+}

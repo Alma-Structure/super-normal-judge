@@ -28,14 +28,16 @@ const context = vm.createContext({
     querySelectorAll() { return []; },
     addEventListener() {}
   },
-  window: { scrollTo() {} },
+  window: { scrollTo() {}, location: { origin: 'https://judge.example' } },
+  URL,
   localStorage: { getItem() { return stored; }, setItem(key, value) { stored = value; } },
   crypto: { randomUUID() { return 'new-judgment-id'; } },
   FormData: class { constructor(form) { return Object.entries(form); } },
-  Intl
+  Intl,
+  paymentEnabled: async () => false
 });
 const source = readFileSync(new URL('../app.js', import.meta.url), 'utf8')
-  .replace("import { judgeModification } from './judge-api.mjs';", '');
+  .replace(/^import \{[\s\S]*?\} from '\.\/judge-api\.mjs';/, '');
 vm.runInContext(source, context);
 const result = {
   source: 'jev', score: 84, judgedAt: '2026-10-05T00:00:00Z',
@@ -131,11 +133,15 @@ test('JUDGE AGAIN restores only the five inputs; new request has no previous res
   assert.deepEqual(Object.fromEntries(Object.entries(fields).map(([key, field]) => [key, field.value])), input);
   assert.doesNotMatch(app.innerHTML, /前回のコメント|前回の注意|result-score|form-error/);
   let resolve;
+  let markStarted;
+  const started = new Promise(done => { markStarted = done; });
   context.judgeModification = received => {
     assert.equal(JSON.stringify(received), JSON.stringify({ ...input, part: '別のパーツ' }));
+    markStarted();
     return new Promise(done => { resolve = done; });
   };
   const pending = context.handleSubmit({ preventDefault() {}, currentTarget: { ...input, part: '別のパーツ' } });
+  await started;
   assert.match(app.innerHTML, /JUDGING/);
   assert.doesNotMatch(app.innerHTML, /前回のコメント|前回の注意|result-score/);
   resolve({ source: 'jev', score: 25, factors: result.factors, explanation: { status: 'unavailable' } });
@@ -219,4 +225,97 @@ test('live verdict boundaries use displayed percentage and original mock colors,
     assert.ok(app.innerHTML.includes(`--item-color:${color}`));
   }
   assert.equal(context.getVerdict({ score: 1, verdict: 'SUPER_NORMAL' }).label, 'SUPER NORMAL');
+});
+
+test('wallet confirmation keeps JUDGE cancellation disabled until Stripe confirms unpaid', async () => {
+  const events = new Map();
+  const element = { on: (name, handler) => events.set(name, handler), mount() {}, destroy() {} };
+  const controls = Object.fromEntries(['express-checkout', 'payment-message', 'wallet-feedback', 'cancel-payment', 'verify-payment']
+    .map(id => ['#' + id, {
+      hidden: ['verify-payment', 'wallet-feedback'].includes(id), disabled: false,
+      addEventListener(name, handler) { events.set(id + ':' + name, handler); }
+    }]));
+  const { querySelector } = context.document;
+  context.document.querySelector = selector => controls[selector] ?? querySelector(selector);
+  context.setTimeout = () => 1;
+  context.clearTimeout = () => {};
+  let confirmCount = 0;
+  context.loadStripe = async () => () => ({
+    initCheckoutElementsSdk: () => ({
+      createExpressCheckoutElement: ({ layout, paymentMethods }) => {
+        assert.equal(layout.overflow, 'never');
+        assert.equal(layout.maxRows, 0);
+        assert.equal(paymentMethods.googlePay, 'always');
+        assert.equal(paymentMethods.applePay, 'always');
+        return element;
+      },
+      loadActions: async () => ({
+        type: 'success',
+        actions: {
+          confirm: async options => {
+            assert.equal(options.returnUrl, 'https://judge.example/');
+            assert.equal(options.redirect, 'if_required');
+            assert.equal(controls['#cancel-payment'].disabled, true);
+            if (++confirmCount === 1) throw new Error('checkout confirmation response lost');
+            return { type: 'error', error: { code: 'testmode_charges_only' } };
+          }
+        }
+      })
+    })
+  });
+  const calls = [];
+  const confirmations = [
+    new Error('verification response lost'),
+    { status: 'pending_payment', payment_state: 'checkout_available' },
+    { status: 'pending_payment', payment_confirmation: 'unpaid' },
+    { status: 'paid' }
+  ];
+  context.paymentRequest = async (record, action) => {
+    calls.push(action);
+    const next = confirmations.shift();
+    if (next instanceof Error) throw next;
+    return next;
+  };
+
+  try {
+    await context.renderPayment({ judge_id: 'example' }, { checkout: { client_secret: 'secret', publishable_key: 'pk_test_example' } });
+    const status = controls['#payment-message'];
+    const ready = events.get('ready');
+    ready({ availablePaymentMethods: undefined });
+    assert.match(status.textContent, /購入できません/);
+    ready({ availablePaymentMethods: { applePay: false, googlePay: false } });
+    assert.match(status.textContent, /購入できません/);
+    for (const availablePaymentMethods of [
+      { applePay: true, googlePay: false },
+      { applePay: false, googlePay: true },
+      { applePay: true, googlePay: true }
+    ]) {
+      ready({ availablePaymentMethods });
+      assert.equal(status.textContent, '');
+    }
+    const cancel = controls['#cancel-payment'];
+    const verify = controls['#verify-payment'];
+    const wallet = { expressPaymentType: 'apple_pay', paymentFailed: assert.fail };
+    assert.equal(cancel.disabled, false);
+    events.get('cancel')?.();
+    assert.deepEqual(calls, []);
+    assert.match(controls['#wallet-feedback'].textContent, /承認を受け取る前/);
+    await events.get('confirm')(wallet);
+    assert.match(controls['#wallet-feedback'].textContent, /confirmation_interrupted/);
+    assert.equal(cancel.disabled, true);
+    assert.equal(verify.hidden, false);
+    events.get('cancel')?.();
+    assert.equal(cancel.disabled, true);
+    await events.get('verify-payment:click')();
+    assert.equal(cancel.disabled, true);
+    await events.get('verify-payment:click')();
+    assert.equal(cancel.disabled, false);
+    assert.equal(verify.hidden, true);
+    await events.get('confirm')(wallet);
+    assert.match(controls['#wallet-feedback'].textContent, /testmode_charges_only/);
+    assert.match(app.innerHTML, /100円の支払いを確認/);
+    assert.deepEqual(calls, Array(4).fill('payment/verify'));
+  } finally {
+    context.document.querySelector = querySelector;
+  }
 });

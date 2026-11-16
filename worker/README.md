@@ -4,15 +4,13 @@ A Cloudflare Worker for the API and the existing static frontend, served from
 one origin using Workers Static Assets. Frontend source files remain at the
 repository root; no framework or runtime dependency is added.
 
-For the **not-yet-implemented** payment and JUDGE lifecycle changes, see the
-[Payment & JUDGE Lifecycle v0.1 specification](../docs/specs/payment-judge-lifecycle-v0.1.md).
-That document defines a future implementation target; the API and operational
-instructions below describe the current Worker. Stripe, D1, and the lifecycle
-endpoints are not implemented yet.
+The [Payment & JUDGE Lifecycle v0.1 specification](../docs/specs/payment-judge-lifecycle-v0.1.md)
+defines the paid flow. The default configuration serves the existing free
+JUDGE. Step 2 adds Stripe test-mode payment and D1 state management.
 
 ## Local development
 
-From this directory, using Node.js 22 or newer and npm:
+From this directory, use Node.js 24 from `../.nvmrc` (`nvm use`) and npm:
 
 ```sh
 npm ci
@@ -74,8 +72,72 @@ with HTTP 200. Success returns `status: "completed"` and the structured comment.
 No OpenAI error details or credentials are exposed. The existing equal-weight
 percentage formula is used only to inform OpenAI, never to let it assign scores.
 
-There is no Stripe, CORS policy, application authentication, storage binding,
-CI or automatic deployment.
+The legacy API has no application authentication or storage binding.
+
+## Step 2 payment test connection
+
+Use an isolated Worker and Stripe test account configuration. Copy
+`wrangler.jsonc` to `wrangler.payment-test.local.jsonc` in this directory for
+local testing. Set `vars.PAYMENT_MODE` to `test`, and add a `d1_databases` entry
+with binding `JUDGES_DB`, a test database name and its UUID. Run from this directory:
+
+```sh
+npx wrangler d1 migrations apply JUDGES_DB --local --config wrangler.payment-test.local.jsonc
+npx wrangler dev --local --ip 127.0.0.1 --config wrangler.payment-test.local.jsonc
+```
+
+Configure these values in the local `.dev.vars` or the isolated Worker's settings.
+Use Worker Secrets for the three secret values.
+
+| Name | Value |
+| --- | --- |
+| `JUDGE_REQUEST_HMAC_SECRET` | Stable dedicated 32-byte random value encoded as 64 lowercase hex characters. Use the same value for all deployments that write to the same D1. |
+| `STRIPE_SECRET_KEY` | Test secret key for the account. |
+| `STRIPE_WEBHOOK_SECRET` | Signing secret for the endpoint or the local forwarding session. |
+| `STRIPE_ACCOUNT_ID` | Stripe test account ID, beginning with `acct_`. |
+| `STRIPE_PUBLISHABLE_KEY` | Test publishable key for the same Stripe account. |
+| `STRIPE_API_VERSION` | `2026-03-25.dahlia` or a verified compatible version supporting `ui_mode=elements`. |
+
+The test mode returns 404 for the legacy `/api/judge` and requires test keys.
+The payment flow ends at `paid` until Step 3 connects `/run`.
+
+### Verify against Stripe Sandbox
+
+1. Use a separate HTTPS test Worker and D1 database. Confirm the Worker name
+   and `JUDGES_DB` UUID in the test configuration before applying remote
+   migrations. Use `--keep-vars` when updating this Worker so Dashboard
+   variables such as the Stripe publishable key remain configured.
+
+   ```sh
+   npx wrangler d1 migrations apply JUDGES_DB --remote --config wrangler.payment-test.local.jsonc
+   npx wrangler deploy --config wrangler.payment-test.local.jsonc --keep-vars
+   ```
+
+2. In the same Stripe Sandbox as the test keys, register the exact HTTPS
+   hostname under **Payment method domains**. Check Apple Pay and Google Pay
+   individually. Configure a snapshot webhook for `checkout.session.completed`
+   at `https://<test-host>/api/stripe/webhook`. If Cloudflare Access blocks the
+   request, limit any exception to that webhook path and verify that other
+   protected paths remain protected.
+3. On the device, record which buttons appear before paying. Complete the
+   100 JPY Sandbox payment, record the JUDGE ID, and check that its D1 row is
+   `paid` with a PaymentIntent ID. In Stripe Workbench, check the matching
+   event's delivery to the test endpoint for HTTP 200. To verify Webhook-only
+   recovery, block the browser request to `/api/judges/:id/payment/verify`
+   in a separate test while leaving status polling enabled. Check the
+   signed delivery and D1 transition for the same JUDGE.
+4. For a missing wallet button, compare with the Stripe Express Checkout demo
+   in the same browser profile, and check the individual wallet status on the
+   test domain. Reload the checkout to reinitialize the Element. If the wallet
+   opens and closes before approval, check the browser Console and Stripe
+   Workbench around the attempt. Record the browser, OS, JUDGE ID, and error
+   code. Keep credentials, wallet details, and full payloads out of the record.
+   Verify the JUDGE's status before retrying or starting another one.
+
+[Stage 2 verification record](../docs/verification/payment-step-2.md) ·
+[Payment verification requirements](../docs/specs/payment-judge-lifecycle-v0.1.md#23-implementation-verification) ·
+[Stripe Express Checkout demo](https://docs.stripe.com/elements/express-checkout-element#try-the-demo) ·
+[Stripe webhook delivery checks](https://docs.stripe.com/webhooks)
 
 ## Rate limiting
 

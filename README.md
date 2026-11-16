@@ -39,8 +39,8 @@ Detailed specifications for upcoming changes live in `docs/specs/`:
 
 - [Payment & JUDGE Lifecycle — v0.1](docs/specs/payment-judge-lifecycle-v0.1.md):
   the implementation target for per-JUDGE payments, state management, recovery,
-  completion, and retention. **Not yet implemented**: Stripe, D1, and the lifecycle
-  endpoints in this document are not part of the current application.
+  completion, and retention. Step 2 is available in an isolated Stripe test
+  configuration. The public application still uses the legacy API.
 
 Keep the detailed requirements in the linked specification rather than copying
 them into this README. Its version identifies the specification, not deployment
@@ -49,7 +49,7 @@ the corresponding functionality is implemented and verified.
 
 ## Run locally
 
-Use Node.js 22 or newer. First start the Worker in one terminal (see [secret setup](worker/README.md)):
+Use Node.js 24 from `.nvmrc` (`nvm use`). First start the Worker in one terminal (see [secret setup](worker/README.md)):
 
 ```sh
 cd worker

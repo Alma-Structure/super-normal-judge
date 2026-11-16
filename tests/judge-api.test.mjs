@@ -1,6 +1,6 @@
 import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
-import { mapJevResult, judgeModification } from '../judge-api.mjs';
+import { mapJevResult, judgeModification, prepareActiveJudge } from '../judge-api.mjs';
 
 const ids = ['original_character', 'daily_usability', 'performance_balance', 'overall_integration'];
 const response = (scores = [2.82, 2.33, 2.57, 2.38]) => ({
@@ -59,4 +59,45 @@ test('POST relative endpoint and handle HTTP, JSON and network errors', async ()
     upstream.mock.mockImplementation(async () => { throw new Error('network'); });
     await assert.rejects(judgeModification(input), /接続できません/);
   } finally { upstream.mock.restore(); }
+});
+
+test('browser creation uses one persisted request across tabs and stops when Web Locks are unavailable', async t => {
+  let stored = null;
+  let writes = 0;
+  let queue = Promise.resolve();
+  const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const browser = {
+    locks: {
+      request: (name, options, operation) => {
+        assert.equal(options.mode, 'exclusive');
+        const result = queue.then(() => operation({ name }));
+        queue = result.catch(() => {});
+        return result;
+      }
+    }
+  };
+  const storage = {
+    getItem: () => stored,
+    setItem: (key, value) => { writes++; stored = value; }
+  };
+  Object.defineProperties(globalThis, {
+    navigator: { value: browser, configurable: true },
+    isSecureContext: { value: true, configurable: true },
+    localStorage: { value: storage, configurable: true }
+  });
+  t.after(() => {
+    Object.defineProperty(globalThis, 'navigator', originalNavigator);
+    delete globalThis.isSecureContext;
+    delete globalThis.localStorage;
+  });
+  const [first, second] = await Promise.all([
+    prepareActiveJudge({ vehicle: 'first' }),
+    prepareActiveJudge({ vehicle: 'second' })
+  ]);
+  assert.equal(writes, 1);
+  assert.deepEqual(second, first);
+  assert.match(first.resume_token, /^[0-9a-f]{64}$/);
+  delete navigator.locks;
+  assert.throws(() => prepareActiveJudge({ vehicle: 'third' }), /対応ブラウザ/);
+  assert.equal(writes, 1);
 });

@@ -1,7 +1,7 @@
 # SUPER NORMAL JUDGE
 ## Payment & JUDGE Lifecycle Implementation Specification — v0.1
 
-> **位置づけ：決済・JUDGEライフサイクルの実装対象仕様（未実装）**
+> **位置づけ：決済・JUDGEライフサイクルの実装対象仕様（実装中）**
 >
 > この文書は、現在稼働している機能の説明ではなく、Stripe決済・D1による状態管理等を追加するための仕様です。
 > `v0.1`はこの仕様のバージョンを示し、実装済みであることを意味しません。
@@ -102,6 +102,8 @@ pending_payment → canceled
 
 同一ブラウザにactive JUDGEが存在する間、新しいJUDGEを開始できない。
 
+同一オリジン・同一ブラウザのタブ間では、Web Locks APIの排他ロック内で作成情報を確認・生成・永続保存する。既存情報があれば再利用する。安全なコンテキストでロックを取得できない環境では作成要求を送信せず、対応環境を案内する。
+
 ブラウザは既存active JUDGEを再開する。
 
 `pending_payment`のみ利用者が明示的にキャンセルできる。
@@ -196,6 +198,8 @@ Workerは`request_id`によってJUDGE作成を冪等化する。
 
 初回作成時に、用途を区別したHMAC-SHA-256による `request_id_hmac` と鍵バージョンを保存し、一意制約で並行作成も防ぐ。鍵はWorker Secretで管理し、入力内容・IP・ブラウザ識別子はHMACの材料に含めない。鍵更新時も保持中の旧HMACを照合できるようにする。
 
+HMACには専用の安定したWorker Secretを使用し、通常デプロイでは鍵とバージョンを変更しない。将来の更新では保持中の旧鍵による照合と、異なる鍵で稼働するWorker間でも同一要求の並行作成を防ぐ移行手順が必要。鍵ローテーション機構は今回の実装範囲外とする。
+
 terminal stateでは生の `request_id` を削除し、再作成防止用HMACは最小処理記録と同じ2年間保持する。terminalの照合値に一致する作成要求は拒否し、新しいJUDGE・Stripe Sessionや過去の内容を返さない。このHMACを再開・完了確認の認証には使わない。2年後の削除以降は、この方式による古い作成要求の識別は保証しない。
 
 同一 `request_id` による正当な再送は既存JUDGEを再利用する。Checkout SessionがD1に紐付け済みなら既存Sessionを使い、未紐付けならSection 7.2に従って同一JUDGEのSession作成を復旧する。
@@ -226,7 +230,7 @@ custom / embedded UIとして実装する。
 - PayPal
 - その他の決済方法
 
-Apple Pay / Google Payのいずれも利用できない環境では購入不可とする。
+OS名・ブラウザ名で決済ボタンを固定的に出し分けず、Express Checkout Elementが提示するApple Pay / Google Payを表示する。両方が提示された場合は両方を表示する。どちらも提示されない場合は購入できず、その旨を案内する。ボタン表示後に、ウォレット起動や承認の段階で利用できないと判明する場合は、Section 8に従って案内する。
 
 SUPER NORMAL JUDGE側ではカード番号を取得・保存しない。
 
@@ -282,6 +286,8 @@ POST /api/judges/:id/payment/verify
 
 を呼ぶ。
 
+ウォレット承認後の決済確定処理でエラーや応答消失が起きた場合も、このAPIでStripeの状態を確認する。決済結果が不明な間は再決済を促さず、キャンセルボタンの扱いはSection 8に従う。
+
 WorkerがStripe Checkout Sessionを直接取得する。
 
 `payment_status = paid`を確認できた場合、
@@ -317,7 +323,7 @@ Fast pathとWebhookは冪等に処理する。
 
 # 8. Pending Payment Cancellation
 
-`pending_payment`の決済画面では、Apple Pay / Google Payの決済処理中のみキャンセルボタンを無効化する。ウォレット操作を取り消すなどして未決済の`pending_payment`に戻ったら再有効化する。決済済みJUDGEはキャンセルできない。
+`pending_payment`の決済画面では、Express Checkout Elementの `confirm` イベント受信時にキャンセルボタンを無効化する。決済状態が不明な間は無効のままとし、Stripeで未決済かつ支払い操作可能な `pending_payment` を確認できた場合にのみ再有効化する。決済済みの場合は同じJUDGEを継続する。ウォレットを閉じる `cancel` イベントでJUDGEのキャンセル要求は送信しない。承認を受け取る前にウォレットが閉じた場合は、その旨を案内し、同じJUDGEを維持する。
 
 キャンセル要求時は、D1を即座に`canceled`へ変更しない。
 
@@ -895,6 +901,12 @@ completed_at / expired_at / canceled_at
 
 # 18. API Design
 
+作成はSection 6に従いtokenをリクエスト本文で送る。作成後の認証は `Authorization: Bearer <resume_token>` を使用し、URLに含めない。
+
+支払い操作停止後の状態取得はHTTP 200と `payment_state: "expiration_pending"` を返す。Session照合保留は状態取得ではHTTP 200と `payment_state: "session_reconciliation_pending"`、決済操作の応答ではHTTP 409と `code: "session_reconciliation_pending"` を返す。両状態では決済用情報を返さない。終端に達した作成要求の再送にはHTTP 409と `code: "creation_already_terminated"` のみを返し、過去のJUDGEを識別する情報や内容を含めない。
+
+有料版の公開時には旧 `POST /api/judge` を無効化する。旧APIでの開発確認は有料版の公開経路から分離する。
+
 ## POST /api/judges
 
 Purpose:
@@ -1167,11 +1179,15 @@ active JUDGE credentialsもブラウザ側に保持するが、HISTORYとは用�
 
 ## Payment
 
-- Apple Pay正常決済
-- Google Pay正常決済
-- wallet非対応環境
+- 公開時に採用する表示設定で、対象OS・ブラウザごとにApple Pay / Google Payのボタン表示、ウォレット起動、正常決済、D1の `paid` を確認する
+- 両ウォレットの表示、片方のみの表示、どちらも提示されない場合の購入不可案内、承認前にウォレットが閉じた場合の案内を確認する
+- 対象ドメインのStripe登録と各ウォレットの有効状態、HTTPS、Stripeのtest/live設定とWebhook Secret、D1 binding・マイグレーションの対応を接続時に確認する
+- 対象ブラウザでWeb Locksの取得、複数タブ同時作成、排他が利用できない環境で作成要求を送らないことを確認する
+- 有料版の公開経路で旧 `POST /api/judge` が無効であることを確認する
+
 - Fast pathがWebhookより先に到着
 - WebhookがFast pathより先に到着
+- ブラウザの `payment/verify` を遮断し、署名付きWebhook単独でD1が `paid` へ遷移することを確認する
 - Webhook重複
 - payment verify通信失敗
 - Sessionの固定45分期限と14分の作成送信期限、JUDGE側30分の操作停止・期限切れ候補判定、および決済とexpireの競合
@@ -1181,7 +1197,7 @@ active JUDGE credentialsもブラウザ側に保持するが、HISTORYとは用�
 - Stripe側の作成結果を確認できない場合、新規キーでSessionを自動作成せず利用者へ案内
 - 期限超過時にWebhook未着でもStripeで決済済みならJUDGEを継続。失効済みかつ未決済の場合だけ期限切れを確定
 - Stripe照会失敗やSession作成結果不明時は削除を保留し、通常ポーリングではStripeを照会しない
-- 未決済の`pending_payment`でキャンセル可能。ウォレット処理中はボタンが無効になり、未決済に戻ると再有効化される
+- 未決済の `pending_payment` でキャンセル可能。ウォレットの `confirm` から決済状態が確定するまでボタンが無効になり、未決済かつ支払い操作可能と確認できた場合に再有効化される
 - 決済済みではキャンセル不可。決済と競合した場合は決済済みJUDGEを継続する
 - 未決済キャンセル時にStripe Sessionのexpire成功後にのみD1が`canceled`となる。expire失敗時は`canceled`へ遷移しない
 

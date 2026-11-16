@@ -1,3 +1,4 @@
+import { handlePayment } from './payments.js';
 import { questions } from './questions.js';
 import { generateExplanation } from './openai.js';
 
@@ -11,7 +12,8 @@ export default {
   async fetch(request, env = {}) {
     const { pathname } = new URL(request.url);
 
-    if (pathname !== '/api/judge') {
+    if (pathname !== '/api/judge') return handlePayment(request, env, pathname);
+    if (env.PAYMENT_MODE && env.PAYMENT_MODE !== 'legacy') {
       return Response.json({ error: 'Not found' }, { status: 404 });
     }
 

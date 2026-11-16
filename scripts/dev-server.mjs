@@ -16,13 +16,18 @@ const files = new Map([
 createServer(async (request, response) => {
   const pathname = new URL(request.url, 'http://localhost').pathname;
   response.setHeader('Cache-Control', 'no-store');
-  if (pathname === '/api/judge') {
+  if (/^\/api\/(?:judge|judges(?:\/[a-f0-9-]+(?:\/(?:cancel|payment\/verify))?)?|payment\/config|stripe\/webhook)$/.test(pathname)) {
     try {
       const chunks = [];
       for await (const chunk of request) chunks.push(chunk);
-      const upstream = await fetch(`${workerOrigin}/api/judge`, {
+      const upstream = await fetch(`${workerOrigin}${pathname}`, {
         method: request.method,
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...Object.fromEntries(['authorization', 'stripe-signature']
+            .filter(name => request.headers[name])
+            .map(name => [name, request.headers[name]]))
+        },
         body: ['GET', 'HEAD'].includes(request.method) ? undefined : Buffer.concat(chunks),
         redirect: 'manual',
         signal: AbortSignal.timeout(65000)

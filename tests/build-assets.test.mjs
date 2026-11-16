@@ -23,6 +23,6 @@ test('deployment assets contain only the unchanged public frontend files', async
   assert.equal(config.assets.not_found_handling, 'none');
   assert.equal(config.workers_dev, true);
   assert.equal(config.preview_urls, false);
-  assert.equal(config.vars, undefined);
+  assert.deepEqual(config.vars, { PAYMENT_MODE: 'legacy' });
   assert.equal(config.routes, undefined);
 });
