@@ -130,7 +130,9 @@ The payment flow ends at `paid` until Step 3 connects `/run`.
    in the same browser profile, and check the individual wallet status on the
    test domain. Reload the checkout to reinitialize the Element. If the wallet
    opens and closes before approval, check the browser Console and Stripe
-   Workbench around the attempt. Record the browser, OS, JUDGE ID, and error
+   Workbench around the attempt. If Chrome reports that the Google Pay payment
+   method is unsupported, check whether Chrome allows payment handlers.
+   Record the browser, OS, JUDGE ID, and error
    code. Keep credentials, wallet details, and full payloads out of the record.
    Verify the JUDGE's status before retrying or starting another one.
 
