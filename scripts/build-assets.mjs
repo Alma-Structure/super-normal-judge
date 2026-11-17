@@ -3,11 +3,12 @@ import { join } from 'node:path';
 
 const root = new URL('../', import.meta.url);
 const output = new URL('worker/dist/assets/', root);
-const files = ['index.html', 'privacy.html', 'app.js', 'judge-api.mjs', 'styles.css', 'assets/super-normal.svg'];
+const legalPages = ['privacy.html', 'commercial-disclosure.html'];
+const files = ['index.html', ...legalPages, 'app.js', 'judge-api.mjs', 'styles.css', 'assets/super-normal.svg'];
 const legalDirectory = process.env.SNJ_LEGAL_DIR;
 const sources = files.map(file => [
   file,
-  legalDirectory && file === 'privacy.html' ? join(legalDirectory, file) : new URL(file, root)
+  legalDirectory && legalPages.includes(file) ? join(legalDirectory, file) : new URL(file, root)
 ]);
 
 // Publish only this explicit allowlist, never the repository or Worker directory.

@@ -306,6 +306,7 @@ test('wallet confirmation keeps checkout mounted until Stripe finishes and cance
     assert.match(app.innerHTML, /100円<\/strong>（税込）/);
     assert.match(app.innerHTML, /支払い確認から24時間以内に、追加料金なし/);
     assert.match(app.innerHTML, /結果の保存から24時間以内/);
+    assert.match(app.innerHTML, /支払い確定後は、判定結果の保存前も含め、利用者都合によるキャンセル・返金はお受けしていません。[\s\S]*privacy\.html#contact[\s\S]*id="express-checkout"/);
     assert.match(app.innerHTML, /車両A[\s\S]*通勤[\s\S]*部品B[\s\S]*&lt;script&gt;確認する入力&lt;\/script&gt;[\s\S]*整備[\s\S]*id="express-checkout"/);
     const status = controls['#payment-message'];
     const ready = events.get('ready');

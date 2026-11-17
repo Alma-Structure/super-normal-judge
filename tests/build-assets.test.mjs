@@ -6,14 +6,14 @@ import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-test('deployment assets contain only the allowlisted files and accept a separate privacy page', async t => {
+test('deployment assets contain only the allowlisted files and accept separate legal pages', async t => {
   const root = new URL('../', import.meta.url);
   const build = fileURLToPath(new URL('scripts/build-assets.mjs', root));
   const env = { ...process.env };
   delete env.SNJ_LEGAL_DIR;
   execFileSync(process.execPath, [build], { env });
   const output = new URL('worker/dist/assets/', root);
-  const expected = ['app.js', 'assets/super-normal.svg', 'index.html', 'judge-api.mjs', 'privacy.html', 'styles.css'];
+  const expected = ['app.js', 'assets/super-normal.svg', 'commercial-disclosure.html', 'index.html', 'judge-api.mjs', 'privacy.html', 'styles.css'];
   const entries = await readdir(output, { recursive: true, withFileTypes: true });
   const files = entries.filter(entry => entry.isFile()).map(entry =>
     relative(fileURLToPath(output), join(entry.parentPath, entry.name)).replaceAll('\\', '/'));
@@ -27,9 +27,12 @@ test('deployment assets contain only the allowlisted files and accept a separate
   t.after(() => rm(legalDirectory, { recursive: true, force: true }));
   const policy = '<!doctype html><title>Deployment privacy page</title>';
   await writeFile(join(legalDirectory, 'privacy.html'), policy);
+  const disclosure = '<!doctype html><title>Deployment commercial disclosure</title>';
+  await writeFile(join(legalDirectory, 'commercial-disclosure.html'), disclosure);
   await writeFile(join(legalDirectory, 'operator-notes.txt'), 'Private operator notes');
   execFileSync(process.execPath, [build], { env: { ...env, SNJ_LEGAL_DIR: legalDirectory } });
   assert.equal(await readFile(new URL('privacy.html', output), 'utf8'), policy);
+  assert.equal(await readFile(new URL('commercial-disclosure.html', output), 'utf8'), disclosure);
   await assert.rejects(readFile(new URL('operator-notes.txt', output)), { code: 'ENOENT' });
   execFileSync(process.execPath, [build], { env });
   const config = JSON.parse(await readFile(new URL('worker/wrangler.jsonc', root), 'utf8'));
