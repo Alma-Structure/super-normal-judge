@@ -228,6 +228,7 @@ to the ignored `dist/assets/` directory, preserving their existing URLs:
 - `index.html`
 - `privacy.html`
 - `commercial-disclosure.html`
+- `terms.html`
 - `app.js`
 - `judge-api.mjs`
 - `styles.css`
@@ -240,7 +241,8 @@ are not rewritten to the homepage. The API code does not need an assets binding.
 ### Legal pages
 
 Keep the approved legal HTML in a separate private deployment repository. Its
-checkout supplies `privacy.html` and `commercial-disclosure.html` via `SNJ_LEGAL_DIR` during development and
+checkout supplies `privacy.html`, `commercial-disclosure.html`, and `terms.html`
+via `SNJ_LEGAL_DIR` during development and
 deployment. Use an absolute path so Wrangler and the local server both resolve
 the same directory. The site serves the supplied HTML as a public page.
 
@@ -248,7 +250,7 @@ the same directory. The site serves the supplied HTML as a public page.
 export SNJ_LEGAL_DIR="/absolute/path/to/private-deployment/legal"
 ```
 
-Set the path to the directory containing both legal pages. The same
+Set the path to the directory containing all three legal pages. The same
 variable works with the two-server local proxy. For local review, the app
 checkout's ignored `.deployment-legal/` directory can hold a draft and be used
 as the source. The asset build copies only the explicitly allowlisted HTML from

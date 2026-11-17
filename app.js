@@ -162,6 +162,7 @@ function renderResult(result, awaitingCompletion = false, status = '') {
         <p class="eyebrow">Evaluation factors</p>
         <div class="factors">${factors}</div>
         <p class="meta"><strong class="meta-part">${escapeHtml(result.input.part)}</strong><br>${escapeHtml(result.input.vehicle)}${result.input.usage ? `<br>${escapeHtml(result.input.usage)}` : ''}</p>
+        ${live ? '<p class="form-note">この判定は参考情報のため、部品の適合性や取付け後の安全性はメーカーや施工業者にご確認ください。</p>' : ''}
         <div class="result-actions"><button class="primary" id="share-button">SHARE RESULT</button><button class="secondary" id="judge-again"${awaitingCompletion ? ' disabled' : ''}>JUDGE AGAIN</button></div>
       </div>
     </div>
@@ -602,6 +603,7 @@ async function renderPayment(record, data) {
     <h2>キャンセル・返金</h2>
     <p>支払い確定後は、判定結果の保存前も含め、利用者都合によるキャンセル・返金はお受けしていません。サービス側の事情で判定を提供できない場合は、<a href="privacy.html#contact" target="_blank" rel="noopener">お問い合わせ窓口（新しいタブ）</a>へご連絡ください。</p>
     <p>
+      <a href="terms.html" target="_blank" rel="noopener">利用規約（新しいタブ）</a><br>
       <a href="privacy.html" target="_blank" rel="noopener">プライバシーポリシー（新しいタブ）</a><br>
       <a href="commercial-disclosure.html" target="_blank" rel="noopener">特定商取引法に基づく表記（新しいタブ）</a>
     </p>

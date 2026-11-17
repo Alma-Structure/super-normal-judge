@@ -63,6 +63,7 @@ test('result metadata follows chart, precedes actions and emphasizes part first'
   const metadata = app.innerHTML.indexOf('class="meta"');
   const actions = app.innerHTML.indexOf('class="result-actions"');
   assert.ok(chart < metadata && metadata < actions);
+  assert.match(app.innerHTML.slice(metadata, actions), /部品の適合性や取付け後の安全性はメーカーや施工業者にご確認ください/);
   assert.match(app.innerHTML, /<strong class="meta-part">部品<\/strong><br>車<br>普段乗り/);
 });
 

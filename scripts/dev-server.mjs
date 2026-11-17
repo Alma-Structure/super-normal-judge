@@ -10,7 +10,7 @@ const legalDirectory = process.env.SNJ_LEGAL_DIR;
 const files = new Map([
   ['/', ['index.html', 'text/html']],
   ['/index.html', ['index.html', 'text/html']],
-  ...['privacy.html', 'commercial-disclosure.html'].map(file => [
+  ...['privacy.html', 'commercial-disclosure.html', 'terms.html'].map(file => [
     '/' + file, [legalDirectory ? pathToFileURL(join(legalDirectory, file)) : file, 'text/html']
   ]),
   ['/app.js', ['app.js', 'text/javascript']],

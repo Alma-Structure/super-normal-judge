@@ -13,7 +13,7 @@ test('deployment assets contain only the allowlisted files and accept separate l
   delete env.SNJ_LEGAL_DIR;
   execFileSync(process.execPath, [build], { env });
   const output = new URL('worker/dist/assets/', root);
-  const expected = ['app.js', 'assets/super-normal.svg', 'commercial-disclosure.html', 'index.html', 'judge-api.mjs', 'privacy.html', 'styles.css'];
+  const expected = ['app.js', 'assets/super-normal.svg', 'commercial-disclosure.html', 'index.html', 'judge-api.mjs', 'privacy.html', 'styles.css', 'terms.html'];
   const entries = await readdir(output, { recursive: true, withFileTypes: true });
   const files = entries.filter(entry => entry.isFile()).map(entry =>
     relative(fileURLToPath(output), join(entry.parentPath, entry.name)).replaceAll('\\', '/'));
@@ -29,10 +29,13 @@ test('deployment assets contain only the allowlisted files and accept separate l
   await writeFile(join(legalDirectory, 'privacy.html'), policy);
   const disclosure = '<!doctype html><title>Deployment commercial disclosure</title>';
   await writeFile(join(legalDirectory, 'commercial-disclosure.html'), disclosure);
+  const terms = '<!doctype html><title>Deployment terms</title>';
+  await writeFile(join(legalDirectory, 'terms.html'), terms);
   await writeFile(join(legalDirectory, 'operator-notes.txt'), 'Private operator notes');
   execFileSync(process.execPath, [build], { env: { ...env, SNJ_LEGAL_DIR: legalDirectory } });
   assert.equal(await readFile(new URL('privacy.html', output), 'utf8'), policy);
   assert.equal(await readFile(new URL('commercial-disclosure.html', output), 'utf8'), disclosure);
+  assert.equal(await readFile(new URL('terms.html', output), 'utf8'), terms);
   await assert.rejects(readFile(new URL('operator-notes.txt', output)), { code: 'ENOENT' });
   execFileSync(process.execPath, [build], { env });
   const config = JSON.parse(await readFile(new URL('worker/wrangler.jsonc', root), 'utf8'));
