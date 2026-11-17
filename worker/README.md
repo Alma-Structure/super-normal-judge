@@ -222,10 +222,11 @@ confidence, probabilities, legend and usage.
 
 `npm run check` runs `wrangler deploy --dry-run` without publishing anything.
 Wrangler's custom build automatically runs `../scripts/build-assets.mjs` for
-local development, dry runs, and deployments. It copies only these five files
+local development, dry runs, and deployments. It copies only these files
 to the ignored `dist/assets/` directory, preserving their existing URLs:
 
 - `index.html`
+- `privacy.html`
 - `app.js`
 - `judge-api.mjs`
 - `styles.css`
@@ -234,6 +235,31 @@ to the ignored `dist/assets/` directory, preserving their existing URLs:
 The repository, local secrets, tests, documentation, and Worker source are never
 included in public assets. `/api/*` always runs the Worker first; unmatched paths
 are not rewritten to the homepage. The API code does not need an assets binding.
+
+### Legal pages
+
+Keep the approved legal HTML in a separate private deployment repository. Its
+checkout supplies `privacy.html` via `SNJ_LEGAL_DIR` during development and
+deployment. Use an absolute path so Wrangler and the local server both resolve
+the same directory. The site serves the supplied HTML as a public page.
+
+```sh
+export SNJ_LEGAL_DIR="/absolute/path/to/private-deployment/legal"
+```
+
+Set the path to the actual directory containing `privacy.html`. The same
+variable works with the two-server local proxy. For local review, the app
+checkout's ignored `.deployment-legal/` directory can hold a draft and be used
+as the source. The asset build copies only the explicitly allowlisted HTML from
+that directory. With no variable the checkout serves a development placeholder.
+Set the variable to the approved source for a service deployment and verify
+the public policy URL and contact information after publishing.
+
+The build generates a Cloudflare Static Assets `_headers` rule limited to
+`sandbox-worker.example.com`. It sends
+`X-Robots-Tag: noindex, nofollow` on Sandbox static pages including `/privacy`.
+The rule controls search indexing and link following, while the URLs remain
+accessible to visitors.
 
 ## Direct deployment to workers.dev
 

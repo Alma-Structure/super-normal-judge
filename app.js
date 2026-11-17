@@ -599,6 +599,7 @@ async function renderPayment(record, data) {
       <dt>なぜ付けたい？</dt><dd>${escapeHtml(record.intent ?? '')}</dd>
     </dl>
     <p>JUDGEの作成から30分で支払い操作を停止します。支払い前にキャンセルでき、入力を修正する場合もキャンセル後に入力画面へ戻れます。</p>
+    <p><a href="privacy.html" target="_blank" rel="noopener">プライバシーポリシー（新しいタブ）</a></p>
     <div id="express-checkout"></div>
     <p id="payment-message" role="status">決済方法を確認しています…</p>
     <p id="wallet-feedback" role="status" hidden></p>

@@ -1,5 +1,7 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 const root = new URL('../', import.meta.url);
 // Local-only proxy configuration. Never expose the Worker directory or secrets.
@@ -7,6 +9,9 @@ const workerOrigin = 'http://127.0.0.1:8787';
 const files = new Map([
   ['/', ['index.html', 'text/html']],
   ['/index.html', ['index.html', 'text/html']],
+  ['/privacy.html', [process.env.SNJ_LEGAL_DIR
+    ? pathToFileURL(join(process.env.SNJ_LEGAL_DIR, 'privacy.html'))
+    : 'privacy.html', 'text/html']],
   ['/app.js', ['app.js', 'text/javascript']],
   ['/judge-api.mjs', ['judge-api.mjs', 'text/javascript']],
   ['/styles.css', ['styles.css', 'text/css']],

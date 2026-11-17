@@ -9,7 +9,7 @@
   "triggers": { "crons": ["*/15 * * * *"] },
   "build": {
     "command": "node ../scripts/build-assets.mjs",
-    "watch_dir": ["../index.html", "../app.js", "../judge-api.mjs", "../styles.css", "../assets", "../scripts/build-assets.mjs"]
+    "watch_dir": ["../index.html", "../privacy.html", "../app.js", "../judge-api.mjs", "../styles.css", "../assets", "../scripts/build-assets.mjs"]
   },
   "ratelimits": [{
     "name": "JUDGE_RATE_LIMITER",

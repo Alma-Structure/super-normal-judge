@@ -1,22 +1,37 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readFile, readdir } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-test('deployment assets contain only the unchanged public frontend files', async () => {
+test('deployment assets contain only the allowlisted files and accept a separate privacy page', async t => {
   const root = new URL('../', import.meta.url);
-  execFileSync(process.execPath, [fileURLToPath(new URL('scripts/build-assets.mjs', root))]);
+  const build = fileURLToPath(new URL('scripts/build-assets.mjs', root));
+  const env = { ...process.env };
+  delete env.SNJ_LEGAL_DIR;
+  execFileSync(process.execPath, [build], { env });
   const output = new URL('worker/dist/assets/', root);
-  const expected = ['app.js', 'assets/super-normal.svg', 'index.html', 'judge-api.mjs', 'styles.css'];
+  const expected = ['app.js', 'assets/super-normal.svg', 'index.html', 'judge-api.mjs', 'privacy.html', 'styles.css'];
   const entries = await readdir(output, { recursive: true, withFileTypes: true });
   const files = entries.filter(entry => entry.isFile()).map(entry =>
     relative(fileURLToPath(output), join(entry.parentPath, entry.name)).replaceAll('\\', '/'));
-  assert.deepEqual(files.sort(), expected);
+  assert.deepEqual(files.sort(), ['_headers', ...expected]);
+  assert.equal(await readFile(new URL('_headers', output), 'utf8'),
+    'https://sandbox-worker.example.com/*\n  X-Robots-Tag: noindex, nofollow\n');
   for (const file of expected) {
     assert.deepEqual(await readFile(new URL(file, output)), await readFile(new URL(file, root)));
   }
+  const legalDirectory = await mkdtemp(join(tmpdir(), 'snj-legal-test-'));
+  t.after(() => rm(legalDirectory, { recursive: true, force: true }));
+  const policy = '<!doctype html><title>Deployment privacy page</title>';
+  await writeFile(join(legalDirectory, 'privacy.html'), policy);
+  await writeFile(join(legalDirectory, 'operator-notes.txt'), 'Private operator notes');
+  execFileSync(process.execPath, [build], { env: { ...env, SNJ_LEGAL_DIR: legalDirectory } });
+  assert.equal(await readFile(new URL('privacy.html', output), 'utf8'), policy);
+  await assert.rejects(readFile(new URL('operator-notes.txt', output)), { code: 'ENOENT' });
+  execFileSync(process.execPath, [build], { env });
   const config = JSON.parse(await readFile(new URL('worker/wrangler.jsonc', root), 'utf8'));
   assert.equal(config.assets.directory, './dist/assets');
   assert.deepEqual(config.assets.run_worker_first, ['/api/*']);
