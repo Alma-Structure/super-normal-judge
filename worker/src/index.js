@@ -1,18 +1,16 @@
 import { handlePayment } from './payments.js';
-import { questions } from './questions.js';
+import { fetchJev } from './jev.js';
 import { generateExplanation } from './openai.js';
+
+export { buildState } from './jev.js';
 
 const requiredFields = ['vehicle', 'usage', 'part', 'partDescription', 'intent'];
 
-export function buildState(input) {
-  return `車両：\n${input.vehicle}\n\n主な用途：\n${input.usage}\n\n装着を検討しているパーツ：\n${input.part}\n\n製品について：\n${input.partDescription}\n\n装着意図：\n${input.intent}`;
-}
-
 export default {
-  async fetch(request, env = {}) {
+  async fetch(request, env = {}, ctx) {
     const { pathname } = new URL(request.url);
 
-    if (pathname !== '/api/judge') return handlePayment(request, env, pathname);
+    if (pathname !== '/api/judge') return handlePayment(request, env, pathname, ctx);
     if (env.PAYMENT_MODE && env.PAYMENT_MODE !== 'legacy') {
       return Response.json({ error: 'Not found' }, { status: 404 });
     }
@@ -57,16 +55,7 @@ export default {
     }
 
     try {
-      const upstream = await fetch('https://api.typesafe.ai/v1/systemone', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${env.TYPESAFE_API_KEY}`,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({ state: buildState(input), model: 'jev-1.13.0', questions }),
-        redirect: 'manual',
-        signal: AbortSignal.timeout(30000)
-      });
+      const upstream = await fetchJev(input, env, AbortSignal.timeout(30000));
 
       if (!upstream.ok) {
         return Response.json({ error: 'Jev API request failed' }, { status: 502 });

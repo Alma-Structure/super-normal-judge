@@ -6,7 +6,7 @@ repository root; no framework or runtime dependency is added.
 
 The [Payment & JUDGE Lifecycle v0.1 specification](../docs/specs/payment-judge-lifecycle-v0.1.md)
 defines the paid flow. The default configuration serves the existing free
-JUDGE. Step 2 adds Stripe test-mode payment and D1 state management.
+JUDGE. The Stripe test mode uses D1 for payment and the JUDGE lifecycle.
 
 ## Local development
 
@@ -99,7 +99,14 @@ Use Worker Secrets for the three secret values.
 | `STRIPE_API_VERSION` | `2026-03-25.dahlia` or a verified compatible version supporting `ui_mode=elements`. |
 
 The test mode returns 404 for the legacy `/api/judge` and requires test keys.
-The payment flow ends at `paid` until Step 3 connects `/run`.
+Configure `TYPESAFE_API_KEY` and, for optional comments, `OPENAI_API_KEY` on
+the same test Worker.
+After D1 reports `paid`, the browser sends `/run` with
+`expected_status: "paid"` and polls the authenticated JUDGE status. Jev failures
+offer an explicit retry with `expected_status: "retryable"`. The same status
+endpoint redelivers the saved result once comment generation ends. The browser
+calls `/complete` after saving to local HISTORY or after the user chooses to
+end without saving. This uses the existing D1 migration.
 
 ### Verify against Stripe Sandbox
 
@@ -125,7 +132,9 @@ The payment flow ends at `paid` until Step 3 connects `/run`.
    event's delivery to the test endpoint for HTTP 200. To verify Webhook-only
    recovery, block the browser request to `/api/judges/:id/payment/verify`
    in a separate test while leaving status polling enabled. Check the
-   signed delivery and D1 transition for the same JUDGE.
+   signed delivery and D1 transition for the same JUDGE. In both cases,
+   confirm that the browser sends `/run` for the same JUDGE ID automatically.
+   Check RESULT, one HISTORY entry, and the final D1 `completed` record.
 4. For a missing wallet button, compare with the Stripe Express Checkout demo
    in the same browser profile, and check the individual wallet status on the
    test domain. Reload the checkout to reinitialize the Element. If the wallet

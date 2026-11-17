@@ -100,21 +100,37 @@ export function rememberJudgeId(record, judgeId) {
   });
 }
 
-export function clearCanceledJudge(record) {
+export function rememberCompletion(record, saveHistory) {
+  return withActiveLock(() => {
+    const current = readActiveJudge();
+    if (current?.request_id !== record.request_id || current.judge_id !== record.judge_id) {
+      throw new Error('別のタブでJUDGEの状態が変わりました。ページを再読み込みしてください。');
+    }
+    if (current.completion_pending) return true;
+    if (saveHistory && !saveHistory()) return false;
+    localStorage.setItem(activeKey, JSON.stringify({ ...current, completion_pending: true }));
+    return true;
+  });
+}
+
+export function clearActiveJudge(record) {
   return withActiveLock(() => {
     if (readActiveJudge()?.request_id === record.request_id) localStorage.removeItem(activeKey);
   });
 }
 
-export async function paymentRequest(record, action) {
+export async function paymentRequest(record, action, expectedStatus) {
   const creation = action === 'create';
   const path = creation ? '/api/judges' :
     `/api/judges/${encodeURIComponent(record.judge_id)}${action === 'status' ? '' : `/${action}`}`;
   const response = await fetch(path, {
     method: action === 'status' ? 'GET' : 'POST',
-    headers: creation ? { 'Content-Type': 'application/json' } :
-      { Authorization: `Bearer ${record.resume_token}` },
-    body: creation ? JSON.stringify(record) : undefined,
+    headers: {
+      ...(!creation ? { Authorization: `Bearer ${record.resume_token}` } : {}),
+      ...(creation || action === 'run' ? { 'Content-Type': 'application/json' } : {})
+    },
+    body: creation ? JSON.stringify(record) :
+      action === 'run' ? JSON.stringify({ expected_status: expectedStatus }) : undefined,
     cache: 'no-store',
     signal: AbortSignal.timeout(25000)
   });
@@ -125,7 +141,10 @@ export async function paymentRequest(record, action) {
       judge_unavailable: 'JUDGEの状態を確認できません。JUDGE IDを添えてお問い合わせください。',
       rate_limited: '操作回数の上限に達しました。1分ほど待ってから再開してください。'
     };
-    throw new Error(messages[data.code] ?? '決済の状態を確認できませんでした。新しく決済せず、同じJUDGEを再開してください。');
+    const error = new Error(messages[data.code] ?? 'JUDGEの状態を確認できませんでした。同じJUDGEを再開してください。');
+    error.code = data.code;
+    if (response.status === 429) error.retryAfter = (Number(response.headers.get('Retry-After')) || 60) * 1000;
+    throw error;
   }
   return data;
 }

@@ -1,6 +1,6 @@
 import {
   judgeModification, paymentEnabled, readActiveJudge, prepareActiveJudge, rememberJudgeId,
-  clearCanceledJudge, paymentRequest, loadStripe
+  clearActiveJudge, rememberCompletion, paymentRequest, loadStripe
 } from './judge-api.mjs';
 
 const app = document.querySelector('#app');
@@ -58,7 +58,7 @@ function navigate(view, data) {
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
-function renderInput(input = {}, error = '') {
+function renderInput(input = {}, error = '', status = '') {
   app.innerHTML = `
     <section class="screen input-layout">
       <div class="intro-lockup">
@@ -74,6 +74,7 @@ function renderInput(input = {}, error = '') {
         <div class="field"><label for="partDescription">パーツの説明 *</label><textarea id="partDescription" name="partDescription" required placeholder="どんなパーツですか？ 仕様や特徴を教えてください。"></textarea></div>
         <div class="field full"><label for="intent">なぜ付けたい？ *</label><textarea id="intent" name="intent" required placeholder="ブリッピング時などのアクセル応答を改善したい。パワーアップは求めていない。"></textarea></div>
         <p class="form-note">入力内容は判定のためTypeSafe AIへ、入力内容と判定結果はコメント生成のためOpenAIへ送信されます。このアプリの判定履歴は、ご利用のブラウザ内に保存されます。</p>
+        ${status ? `<p class="form-note" role="status">${escapeHtml(status)}</p>` : ''}
         ${error ? `<p class="form-error" role="alert" tabindex="-1">${escapeHtml(error)}</p>` : ''}
         <div class="form-actions"><button class="primary" type="submit">JUDGE THIS →</button></div>
       </form>
@@ -122,18 +123,18 @@ async function handleSubmit(event) {
   }
 }
 
-function renderJudging() {
+function renderJudging(message = '判定・コメントを生成しています') {
   setActiveNav('');
   app.innerHTML = `<section class="screen judging"><div>
     <p class="eyebrow">Context analysis in progress</p>
     <h1>JUDGING...</h1>
     <div class="loading-line" aria-hidden="true"></div>
     ${carSvg()}
-    <p class="status" role="status">判定・コメントを生成しています</p>
+    <p class="status" role="status">${escapeHtml(message)}</p>
   </div></section>`;
 }
 
-function renderResult(result) {
+function renderResult(result, awaitingCompletion = false, status = '') {
   const live = result.source === 'jev' || !verdicts[result.verdict];
   const verdict = getVerdict(result);
   const factors = result.factors.map((factor, index) => {
@@ -148,6 +149,7 @@ function renderResult(result) {
   app.innerHTML = `<section class="screen" style="--accent:${verdict.color}">
     <p class="eyebrow">${live ? 'SUPER NORMAL度' : 'MOCK RESULT / 過去のデモ判定'} / ${formatDate(result.judgedAt)}</p>
     ${result.historySaveFailed ? '<p class="form-note" role="status">この端末に履歴を保存できませんでした。判定結果は以下で確認できます。</p>' : ''}
+    ${status ? `<p class="form-note" role="status">${escapeHtml(status)}</p>` : ''}
     <div class="result-top">
       <h1 class="result-title">${verdict.label}</h1>
       <div class="result-score">${result.score}<span>%</span></div>
@@ -160,9 +162,10 @@ function renderResult(result) {
         <p class="eyebrow">Evaluation factors</p>
         <div class="factors">${factors}</div>
         <p class="meta"><strong class="meta-part">${escapeHtml(result.input.part)}</strong><br>${escapeHtml(result.input.vehicle)}${result.input.usage ? `<br>${escapeHtml(result.input.usage)}` : ''}</p>
-        <div class="result-actions"><button class="primary" id="share-button">SHARE RESULT</button><button class="secondary" id="judge-again">JUDGE AGAIN</button></div>
+        <div class="result-actions"><button class="primary" id="share-button">SHARE RESULT</button><button class="secondary" id="judge-again"${awaitingCompletion ? ' disabled' : ''}>JUDGE AGAIN</button></div>
       </div>
     </div>
+    ${awaitingCompletion ? '<div id="completion-controls"></div>' : ''}
   </section>`;
   document.querySelector('#share-button')?.addEventListener('click', () => openShare(result));
   document.querySelector('#judge-again')?.addEventListener('click', () => navigate('input', result.input));
@@ -189,7 +192,9 @@ function readHistory() {
 
 function saveResult(result) {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify([result, ...readHistory()].slice(0, 50)));
+    const history = readHistory();
+    if (result.judge_id && history.some(item => item.judge_id === result.judge_id)) return true;
+    localStorage.setItem(STORAGE_KEY, JSON.stringify([result, ...history].slice(0, 50)));
     return true;
   } catch {
     return false;
@@ -361,6 +366,10 @@ async function startPayment(input) {
       navigate('input');
       return;
     }
+    if (record.completion_pending) {
+      await confirmCompletion(record);
+      return;
+    }
     const initial = record.judge_id ? await paymentRequest(record, 'status') : null;
     const resumeCheckout = !initial || ['checkout_available', 'checkout_preparing'].includes(initial.payment_state);
     const data = resumeCheckout ? await paymentRequest(record, 'create') : initial;
@@ -368,15 +377,169 @@ async function startPayment(input) {
     await renderPayment(record, data);
   } catch (error) {
     if (!record) throw error;
-    renderPaymentNotice(record, error.message, true);
+    if (error.code === 'judge_unavailable') {
+      renderUnconfirmed(record);
+    } else {
+      renderPaymentNotice(record, error.message, true);
+    }
   }
 }
 
+const pollInterval = 1050;
+const terminalStates = new Set(['completed', 'canceled', 'expired']);
+
+async function finishJudge(record, status, result) {
+  await clearActiveJudge(record);
+  judging = false;
+  const message = status === 'completed' ? 'JUDGEが完了しました。' :
+    status === 'expired' ? 'このJUDGEの利用期限が切れました。' : '';
+  if (result) {
+    setActiveNav('result');
+    renderResult(result, false, message);
+  } else {
+    setActiveNav('input');
+    renderInput(status === 'canceled' ? record : {}, '', message);
+  }
+  app.focus({ preventScroll: true });
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function renderUnconfirmed(record, message = 'JUDGEの終了状態を確認できません。') {
+  renderPaymentNotice(record, message);
+  app.querySelector('section').insertAdjacentHTML('beforeend', `
+    <p>JUDGE IDを添えて運営者にお問い合わせください。終了済みとの案内を受けた場合は、このJUDGEを閉じられます。</p>
+    <button class="secondary" id="check-judge">状態を再確認</button>
+    <button class="secondary" id="close-judge">確認済みのJUDGEを閉じる</button>`);
+  document.querySelector('#check-judge').addEventListener('click', event => {
+    event.currentTarget.disabled = true;
+    void startPayment();
+  });
+  document.querySelector('#close-judge').addEventListener('click', async () => {
+    if (!confirm('運営者から、このJUDGEは終了済みとの案内を受けましたか？')) return;
+    try {
+      await finishJudge(record);
+    } catch (error) {
+      renderUnconfirmed(record, error.message);
+    }
+  });
+}
+
+function checkJudgment(record, delay = pollInterval) {
+  setTimeout(async () => {
+    try {
+      await renderPayment(record, await paymentRequest(record, 'status'));
+    } catch (error) {
+      if (error.code === 'judge_unavailable') return renderUnconfirmed(record);
+      renderJudging('JUDGEの状態を確認できません。通信が回復するまでお待ちください。');
+      checkJudgment(record, error.retryAfter ?? 3000);
+    }
+  }, delay);
+}
+
+async function runJudgment(record, expectedStatus) {
+  try {
+    const next = await paymentRequest(record, 'run', expectedStatus);
+    if (next.status === 'paid') {
+      checkJudgment(record);
+      return;
+    }
+    await renderPayment(record, next);
+  } catch (error) {
+    if (error.code === 'judge_unavailable') return renderUnconfirmed(record);
+    renderJudging('JUDGEの開始を確認できません。現在の状態を確認します。');
+    checkJudgment(record, error.retryAfter ?? pollInterval);
+  }
+}
+
+async function renderJudgment(record, data) {
+  if (data.status === 'paid') {
+    renderJudging('100円の支払いを確認しました。判定を開始しています…');
+    await runJudgment(record, 'paid');
+  } else if (data.status === 'retryable') {
+    app.innerHTML = `<section class="screen"><h1>判定を完了できませんでした</h1>
+      <p>同じ入力で追加料金なしで再試行できます。</p>
+      <button class="primary" id="retry-judge">RETRY JUDGE</button>
+      <p>JUDGE ID <code>${escapeHtml(record.judge_id)}</code></p>
+    </section>`;
+    document.querySelector('#retry-judge').addEventListener('click', () => {
+      renderJudging('判定を開始しています…');
+      void runJudgment(record, 'retryable');
+    });
+  } else if (data.result) {
+    await renderPaidResult(record, data.result);
+  } else {
+    const commenting = data.status === 'result_ready';
+    const start = commenting ? data.comment_started_at : data.processing_started_at;
+    const slow = Date.now() - start * 1000 >= (commenting ? 5000 : 10000);
+    const message = commenting
+      ? (slow ? 'コメント生成に時間がかかっています…' : 'コメントを生成しています…')
+      : (slow ? '判定に時間がかかっています…' : '判定しています…');
+    const status = document.querySelector('.judging .status');
+    if (!status) renderJudging(message);
+    else if (status.textContent !== message) status.textContent = message;
+    checkJudgment(record);
+  }
+}
+
+async function confirmCompletion(record, result) {
+  const controls = document.querySelector('#completion-controls');
+  if (controls) controls.textContent = 'JUDGEの完了を確認しています…';
+  else renderPaymentNotice(record, 'JUDGEの完了を確認しています…');
+  try {
+    const data = await paymentRequest(record, 'complete');
+    if (!terminalStates.has(data.status)) throw new Error('JUDGEの完了を確認できませんでした。');
+    await finishJudge(record, data.status, result);
+  } catch (error) {
+    if (error.code === 'judge_unavailable') {
+      const message = 'JUDGEの完了を確認できません。';
+      if (!controls) return renderUnconfirmed(record, message);
+      controls.innerHTML = `<p role="status">${message} JUDGE ID <code>${escapeHtml(record.judge_id)}</code></p>
+        <button class="secondary" id="completion-help">終了確認の案内</button>`;
+      document.querySelector('#completion-help').addEventListener('click', () => renderUnconfirmed(record, message));
+      return;
+    }
+    if (!controls) return renderPaymentNotice(record, error.message, true);
+    controls.innerHTML = `<p role="status">${escapeHtml(error.message)}</p>
+      <button class="secondary" id="retry-completion">完了を再確認</button>`;
+    document.querySelector('#retry-completion').addEventListener('click', () => confirmCompletion(record, result));
+  }
+}
+
+async function renderPaidResult(record, result) {
+  renderResult(result, true);
+  app.focus({ preventScroll: true });
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+  const controls = document.querySelector('#completion-controls');
+
+  async function complete(saveHistory = true) {
+    controls.textContent = saveHistory ? 'HISTORYに保存しています…' : '完了確認を準備しています…';
+    let ready;
+    try {
+      ready = await rememberCompletion(record, saveHistory ? () => saveResult(result) : undefined);
+    } catch (error) {
+      controls.innerHTML = `<p role="alert">${escapeHtml(error.message)} 完了確認の準備ができませんでした。</p>
+        <button class="secondary" id="retry-completion">再試行</button>`;
+      document.querySelector('#retry-completion').addEventListener('click', () => complete(saveHistory));
+      return;
+    }
+    if (ready) return confirmCompletion(record, result);
+
+    controls.innerHTML = `<p role="alert">この端末にHISTORYを保存できませんでした。</p>
+      <p>「保存せず終了」を選ぶと、この結果はHISTORYに残らず、終了後は再表示できません。</p>
+      <button class="secondary" id="retry-history">再試行</button>
+      <button class="secondary" id="skip-history">保存せず終了</button>`;
+    document.querySelector('#retry-history').addEventListener('click', () => complete());
+    document.querySelector('#skip-history').addEventListener('click', () => complete(false));
+  }
+
+  await complete();
+}
+
 function renderPaymentNotice(record, message, retry = false, watch = false) {
-  app.innerHTML = `<section class="screen"><h1>決済状況</h1>
+  app.innerHTML = `<section class="screen"><h1>JUDGEの状況</h1>
     <p role="status">${escapeHtml(message)}</p>
     ${record.judge_id ? `<p>JUDGE ID <code>${escapeHtml(record.judge_id)}</code></p>` : ''}
-    ${retry ? '<button class="secondary" id="resume-payment">決済状況を再確認</button>' : ''}
+    ${retry ? '<button class="secondary" id="resume-payment">JUDGEの状態を再確認</button>' : ''}
   </section>`;
   const resume = document.querySelector('#resume-payment');
   let timer;
@@ -387,33 +550,29 @@ function renderPaymentNotice(record, message, retry = false, watch = false) {
   });
   if (watch && resume && record.judge_id) {
     const check = async () => {
-      let delay = 1000;
+      let delay = pollInterval;
       try {
         const next = await paymentRequest(record, 'status');
         if (!resume.isConnected || resume.disabled) return;
-        if (next.status === 'paid') {
+        if (next.status !== 'pending_payment') {
           await renderPayment(record, next);
           return;
         }
-      } catch {
-        delay = 60000;
+      } catch (error) {
+        if (!resume.isConnected || resume.disabled) return;
+        if (error.code === 'judge_unavailable') return renderUnconfirmed(record);
+        delay = error.retryAfter ?? 3000;
       }
       if (resume.isConnected && !resume.disabled) timer = setTimeout(check, delay);
     };
-    timer = setTimeout(check, 1000);
+    timer = setTimeout(check, pollInterval);
   }
 }
 
 async function renderPayment(record, data) {
-  if (data.status === 'canceled') {
-    await clearCanceledJudge(record);
-    judging = false;
-    navigate('input', record);
-    return;
-  }
-  if (data.status === 'paid') {
-    renderPaymentNotice(record, '100円の支払いを確認しました。');
-    return;
+  if (terminalStates.has(data.status)) return finishJudge(record, data.status);
+  if (['paid', 'processing', 'retryable', 'result_ready'].includes(data.status)) {
+    return renderJudgment(record, data);
   }
   if (!data.checkout) {
     const expiration = data.payment_state === 'expiration_pending';
@@ -447,7 +606,7 @@ async function renderPayment(record, data) {
     element?.destroy();
     await renderPayment(record, next);
   };
-  const schedulePoll = (delay = 1000) => {
+  const schedulePoll = (delay = pollInterval) => {
     if (!finished) timer = setTimeout(poll, delay);
   };
   const poll = async () => {
@@ -460,10 +619,16 @@ async function renderPayment(record, data) {
         return;
       }
       schedulePoll();
-    } catch {
+    } catch (error) {
       if (finished) return;
+      if (error.code === 'judge_unavailable') {
+        finished = true;
+        element?.destroy();
+        renderUnconfirmed(record);
+        return;
+      }
       message.textContent = '決済状況を確認できません。通信が回復するまでお待ちください。';
-      schedulePoll(60000);
+      schedulePoll(error.retryAfter ?? 3000);
     }
   };
   const setBusy = value => {
@@ -493,7 +658,7 @@ async function renderPayment(record, data) {
     try {
       const next = await paymentRequest(record, 'payment/verify');
       if (finished) return;
-      if (next.status === 'paid' || next.status === 'canceled' || next.payment_state === 'expiration_pending') {
+      if ((next.status && next.status !== 'pending_payment') || next.payment_state === 'expiration_pending') {
         await finish(next);
       } else if (next.payment_confirmation === 'unpaid') {
         verify.hidden = true;

@@ -73,12 +73,14 @@ function fixture(t) {
     stripe.reads++;
     return stripe.getFailure ? Response.json({}, { status: 502 }) : Response.json(stripe.session);
   });
+  const background = [];
+  const ctx = { waitUntil: promise => background.push(promise) };
   async function call(path, { method = 'POST', body, signature, token = input.resume_token } = {}) {
     const response = await worker.fetch(new Request(`https://judge.example${path}`, {
       method, body: typeof body === 'string' ? body : body && JSON.stringify(body),
       headers: { 'CF-Connecting-IP': '192.0.2.1', Authorization: `Bearer ${token}`,
         ...(signature ? { 'Stripe-Signature': signature } : {}) }
-    }), env);
+    }), env, ctx);
     return { status: response.status, data: await response.json() };
   }
   function sendWebhook(valid = true) {
@@ -87,7 +89,7 @@ function fixture(t) {
     const digest = createHmac('sha256', env.STRIPE_WEBHOOK_SECRET).update(`${timestamp}.${body}`).digest('hex');
     return call('/api/stripe/webhook', { body, signature: `t=${timestamp},v1=${valid ? digest : '0'.repeat(64)}` });
   }
-  return { db, stripe, call, sendWebhook, input, create: () => call('/api/judges', { body: input }) };
+  return { db, env, stripe, call, sendWebhook, input, background, create: () => call('/api/judges', { body: input }) };
 }
 
 test('creation recovers the same Session after a lost Stripe response and rejects changed inputs', async t => {
@@ -166,4 +168,195 @@ test('creation never sends a Stripe POST after the 14-minute cutoff', async t =>
   const result = await call(`/api/judges/${data.judge_id}`, { method: 'GET' });
   assert.equal(result.data.payment_state, 'expiration_pending');
   assert.equal(stripe.reads, 0);
+});
+
+const answers = Object.fromEntries(
+  ['original_character', 'daily_usability', 'performance_balance', 'overall_integration']
+    .map(id => [id, { type: 'score', score: 2.5 }])
+);
+
+async function pay(fixture, viaWebhook = false) {
+  const { stripe, create, call, sendWebhook } = fixture;
+  const { data } = await create();
+  const base = `/api/judges/${data.judge_id}`;
+  Object.assign(stripe.session, { payment_status: 'paid', status: 'complete', payment_intent: 'pi_mock' });
+  if (viaWebhook) assert.equal((await sendWebhook()).status, 200);
+  else assert.equal((await call(base + '/payment/verify')).data.status, 'paid');
+  return base;
+}
+
+test('concurrent paid starts execute Jev once, save before OpenAI and replay completion without content', async t => {
+  const f = fixture(t);
+  const { call, db, env, background } = f;
+  const base = await pay(f, true);
+  env.TYPESAFE_API_KEY = 'jev_test';
+  env.OPENAI_API_KEY = 'openai_test';
+  let releaseJev;
+  let releaseComment;
+  const commentStarted = Promise.withResolvers();
+  let jevCalls = 0;
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    const path = new URL(url).pathname;
+    if (path === '/v1/systemone') {
+      jevCalls++;
+      assert.match(JSON.parse(options.body).state, /装着意図：\nintent/);
+      return new Promise(resolve => { releaseJev = resolve; });
+    }
+    assert.equal(path, '/v1/responses');
+    const row = db.prepare('SELECT status, jev_result, comment_status FROM judges').get();
+    assert.equal(row.status, 'result_ready');
+    assert.equal(JSON.parse(row.jev_result).score, 83);
+    assert.equal(row.comment_status, 'pending');
+    return new Promise(resolve => {
+      releaseComment = resolve;
+      commentStarted.resolve();
+    });
+  });
+
+  const initial = { body: { expected_status: 'paid' } };
+  const starts = await Promise.all([call(base + '/run', initial), call(base + '/run', initial)]);
+  assert.deepEqual(starts.map(result => result.status).sort(), [200, 202]);
+  assert.equal(jevCalls, 1);
+  assert.equal((await call(base, { method: 'GET' })).data.status, 'processing');
+  releaseJev(Response.json({ answers }));
+  await commentStarted.promise;
+  const pending = await call(base, { method: 'GET' });
+  assert.equal(pending.data.comment_status, 'pending');
+  assert.equal(pending.data.result, undefined);
+  assert.equal((await call(base + '/complete')).status, 409);
+  const explanation = { comment: 'コメント', input_assessment: { has_caution: false, note: '' } };
+  releaseComment(Response.json({ status: 'completed', output: [
+    { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: JSON.stringify(explanation) }] }
+  ] }));
+  await Promise.all(background);
+
+  const first = await call(base, { method: 'GET' });
+  const second = await call(base, { method: 'GET' });
+  assert.deepEqual(first, second);
+  assert.equal(first.data.result.judge_id, first.data.judge_id);
+  assert.equal(first.data.result.verdict, 'SUPER_NORMAL');
+  assert.deepEqual(first.data.result.explanation, { status: 'completed', ...explanation });
+  assert.equal((await call(base + '/run', initial)).data.status, 'result_ready');
+  assert.equal(jevCalls, 1);
+  const completions = await Promise.all([call(base + '/complete'), call(base + '/complete')]);
+  assert.deepEqual(completions[0], completions[1]);
+  assert.deepEqual(completions[0], { status: 200, data: { judge_id: first.data.judge_id, status: 'completed' } });
+  const row = db.prepare('SELECT * FROM judges').get();
+  for (const key of ['request_id', 'resume_token_hash', 'vehicle', 'jev_result', 'comment', 'input_assessment',
+    'processing_attempt_id', 'processing_started_at', 'comment_status', 'comment_started_at', 'expires_at',
+    'stripe_creation_params', 'stripe_idempotency_key']) assert.equal(row[key], null, key);
+  assert.ok(row.complete_retry_token_hash && row.stripe_session_id && row.request_id_hmac);
+  assert.equal((await call(base, { method: 'GET' })).status, 404);
+  assert.equal((await call(base + '/complete', { token: 'c'.repeat(64) })).status, 404);
+  assert.equal((await call(base + '/complete')).data.status, 'completed');
+  assert.equal(db.prepare('SELECT completed_at FROM judges').get().completed_at, row.completed_at);
+  db.exec('UPDATE judges SET completed_at = unixepoch() - 86400');
+  assert.equal((await call(base + '/complete')).status, 404);
+});
+
+test('a failed Jev response needs explicit retry and an OpenAI failure leaves a deliverable result', async t => {
+  const f = fixture(t);
+  const { call, env, background } = f;
+  const base = await pay(f);
+  env.TYPESAFE_API_KEY = 'jev_test';
+  env.OPENAI_API_KEY = 'openai_test';
+  let jevCalls = 0;
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (new URL(url).pathname === '/v1/responses') return Response.json({}, { status: 503 });
+    assert.match(JSON.parse(options.body).state, /装着意図：\nintent/);
+    return Response.json({ answers: ++jevCalls === 1 ? {} : answers });
+  });
+  assert.equal((await call(base + '/run', { body: { expected_status: 'paid' } })).status, 202);
+  await Promise.all(background);
+  assert.equal((await call(base + '/run', { body: { expected_status: 'paid' } })).data.status, 'retryable');
+  assert.equal(jevCalls, 1);
+  assert.equal((await call(base + '/run', { body: { expected_status: 'retryable', intent: '変更' } })).status, 202);
+  await Promise.all(background);
+  const { data } = await call(base, { method: 'GET' });
+  assert.equal(data.status, 'result_ready');
+  assert.equal(data.comment_status, 'failed');
+  assert.equal(data.result.explanation.status, 'unavailable');
+  assert.equal(data.result.input.intent, 'intent');
+});
+
+test('state access recovers stale attempts and comments and ignores their delayed responses', async t => {
+  const f = fixture(t);
+  const { call, db, env, background } = f;
+  const base = await pay(f);
+  env.TYPESAFE_API_KEY = 'jev_test';
+  env.OPENAI_API_KEY = 'openai_test';
+  const oldJev = Promise.withResolvers();
+  const comment = Promise.withResolvers();
+  const commentStarted = Promise.withResolvers();
+  let jevCalls = 0;
+  t.mock.method(globalThis, 'fetch', url => {
+    if (new URL(url).pathname === '/v1/systemone') {
+      return jevCalls++ === 0 ? oldJev.promise : Response.json({ answers });
+    }
+    commentStarted.resolve();
+    return comment.promise;
+  });
+  const currentTime = Date.now();
+  t.mock.method(Date, 'now', () => currentTime);
+  await call(base + '/run', { body: { expected_status: 'paid' } });
+  const at = Math.floor(currentTime / 1000);
+  db.prepare('UPDATE judges SET processing_started_at = ?').run(at - 20);
+  assert.equal((await call(base, { method: 'GET' })).data.status, 'processing');
+  db.prepare('UPDATE judges SET processing_started_at = ?').run(at - 21);
+  assert.equal((await call(base, { method: 'GET' })).data.status, 'retryable');
+
+  await call(base + '/run', { body: { expected_status: 'retryable' } });
+  await commentStarted.promise;
+  oldJev.resolve(Response.json({ answers }));
+  await background[0];
+  db.prepare('UPDATE judges SET comment_started_at = ?').run(at - 15);
+  const recovered = await call(base, { method: 'GET' });
+  assert.equal(recovered.data.comment_status, 'failed');
+  comment.resolve(Response.json({ status: 'completed', output: [
+    { type: 'message', role: 'assistant', content: [{ type: 'output_text',
+      text: JSON.stringify({ comment: 'late', input_assessment: { has_caution: false, note: '' } }) }] }
+  ] }));
+  await Promise.all(background);
+  assert.deepEqual(await call(base, { method: 'GET' }), recovered);
+
+  db.prepare('UPDATE judges SET expires_at = ?').run(at);
+  assert.equal((await call(base, { method: 'GET' })).data.status, 'expired');
+  const row = db.prepare('SELECT * FROM judges').get();
+  assert.equal(row.expired_reason, 'result_retention_timeout');
+  assert.equal(row.jev_result, null);
+  assert.equal(row.resume_token_hash, null);
+});
+
+test('Jev results arriving at 15 seconds time out and OpenAI is capped at 10 seconds', async t => {
+  const f = fixture(t);
+  const { call, env, background } = f;
+  const base = await pay(f);
+  env.TYPESAFE_API_KEY = 'jev_test';
+  env.OPENAI_API_KEY = 'openai_test';
+  const startedAt = Date.now();
+  let clock = startedAt;
+  t.mock.method(Date, 'now', () => clock);
+  const timeout = t.mock.method(AbortSignal, 'timeout', () => new AbortController().signal);
+  let jevCalls = 0;
+  t.mock.method(globalThis, 'fetch', url => {
+    if (new URL(url).pathname === '/v1/systemone') {
+      jevCalls++;
+      clock = startedAt + (jevCalls === 1 ? 15000 : 14500);
+      return Response.json({ answers });
+    }
+    assert.equal(new URL(url).pathname, '/v1/responses');
+    return Response.json({}, { status: 504 });
+  });
+  await call(base + '/run', { body: { expected_status: 'paid' } });
+  await background[0];
+  assert.equal((await call(base, { method: 'GET' })).data.status, 'retryable');
+  assert.deepEqual(timeout.mock.calls.map(call => call.arguments[0]), [15000]);
+
+  clock = startedAt;
+  await call(base + '/run', { body: { expected_status: 'retryable' } });
+  await background[1];
+  assert.deepEqual(timeout.mock.calls.map(call => call.arguments[0]), [15000, 15000, 10000]);
+  const { data } = await call(base, { method: 'GET' });
+  assert.equal(data.status, 'result_ready');
+  assert.equal(data.comment_status, 'failed');
 });

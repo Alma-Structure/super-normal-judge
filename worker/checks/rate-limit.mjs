@@ -1,7 +1,7 @@
 // Native local binding verification, using Wrangler's installed Miniflare.
 // No secrets are loaded and all external API requests are mocked.
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { setTimeout } from 'node:timers/promises';
 import { mock } from 'node:test';
@@ -13,10 +13,13 @@ const config = JSON.parse(await readFile(new URL('../wrangler.jsonc', import.met
 const { name, ...binding } = config.ratelimits[0];
 assert.equal(name, 'JUDGE_RATE_LIMITER');
 assert.deepEqual(binding.simple, { limit: 5, period: 60 });
+const src = new URL('../src/', import.meta.url);
+const dependencies = (await readdir(src)).filter(file => file.endsWith('.js') && file !== 'index.js');
 const runtime = new Miniflare(convertV4MiniflareOptions({ workers: [{
   name: 'rate-limit-check',
-  modules: ['index.js', 'questions.js', 'openai.js', 'openai-prompt.js'].map(file => ({
-    type: 'ESModule', path: fileURLToPath(new URL(`../src/${file}`, import.meta.url))
+  modulesRoot: fileURLToPath(new URL('../../', import.meta.url)),
+  modules: ['index.js', ...dependencies, '../../judge-api.mjs'].map(file => ({
+    type: 'ESModule', path: fileURLToPath(new URL(file, src))
   })),
   compatibilityDate: config.compatibility_date,
   ratelimits: { [name]: binding }

@@ -1,10 +1,12 @@
+import { clearContent, completeJudgment, day, getJudge, judgmentState, now,
+  refreshJudgment, startJudgment } from './lifecycle.js';
+
 const fields = ['vehicle', 'usage', 'part', 'partDescription', 'intent'];
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const tokenPattern = /^[0-9a-f]{64}$/;
 const sessionIdPattern = /^cs_(?:test|live)_[a-zA-Z0-9]+$/;
 const terminal = new Set(['completed', 'expired', 'canceled']);
 const encoder = new TextEncoder();
-const now = () => Math.floor(Date.now() / 1000);
 const minute = 60;
 const response = (body, status = 200, headers = {}) =>
   Response.json(body, { status, headers: { 'Cache-Control': 'no-store', ...headers } });
@@ -41,10 +43,6 @@ async function rateLimit(limiter, key) {
   return error('payment_unavailable', 503);
 }
 
-function getJudge(db, id) {
-  return db.prepare('SELECT * FROM judges WHERE judge_id = ?').bind(id).first();
-}
-
 function state(row) {
   const result = { judge_id: row.judge_id, status: row.status };
   if (row.status === 'pending_payment') {
@@ -56,7 +54,7 @@ function state(row) {
       result.payment_state = row.stripe_session_id ? 'checkout_available' : 'checkout_preparing';
     }
   }
-  return result;
+  return { ...result, ...judgmentState(row) };
 }
 
 function stripeConfigured(env) {
@@ -124,7 +122,7 @@ async function applyPayment(db, row, session) {
       stripe_session_id = ?, stripe_payment_intent_id = ?
     WHERE judge_id = ? AND status = 'pending_payment'
       AND (stripe_session_id IS NULL OR stripe_session_id = ?)
-  `).bind(paidAt, paidAt + 24 * 60 * minute, session.id,
+  `).bind(paidAt, paidAt + day, session.id,
     typeof session.payment_intent === 'string' ? session.payment_intent : session.payment_intent?.id ?? null,
     row.judge_id, session.id).run();
   return getJudge(db, row.judge_id);
@@ -177,7 +175,10 @@ async function create(request, env) {
     input[field] !== row[field === 'partDescription' ? 'part_description' : field])) {
     return error('creation_conflict', 409);
   }
-  if (row.status !== 'pending_payment' || now() >= row.expires_at) return response(state(row));
+  if (row.status !== 'pending_payment' || now() >= row.expires_at) {
+    row = await refreshJudgment(db, row);
+    return terminal.has(row.status) ? error('creation_already_terminated', 409) : response(state(row));
+  }
 
   let session;
   if (row.stripe_session_id) {
@@ -204,7 +205,10 @@ async function create(request, env) {
   }
   if (terminal.has(row.status)) return error('creation_already_terminated', 409);
   if (row.stripe_session_id !== session.id) return reconcile(row);
-  if (row.status !== 'pending_payment' || now() >= row.expires_at) return response(state(row));
+  if (row.status !== 'pending_payment' || now() >= row.expires_at) {
+    row = await refreshJudgment(db, row);
+    return terminal.has(row.status) ? error('creation_already_terminated', 409) : response(state(row));
+  }
   if (!isOpenUnpaid(session) || !session.client_secret) return reconcile(row);
   return response({
     ...state(row), checkout: { client_secret: session.client_secret, publishable_key: env.STRIPE_PUBLISHABLE_KEY }
@@ -244,9 +248,7 @@ async function paymentAction(env, row, action) {
     return reconcile();
   }
   await env.JUDGES_DB.prepare(`
-    UPDATE judges SET status = 'canceled', canceled_at = ?, request_id = NULL,
-      resume_token_hash = NULL, vehicle = NULL, usage = NULL, part = NULL, part_description = NULL,
-      intent = NULL, stripe_creation_params = NULL, stripe_idempotency_key = NULL, expires_at = NULL
+    UPDATE judges SET status = 'canceled', canceled_at = ?, ${clearContent}
     WHERE judge_id = ? AND status = 'pending_payment' AND stripe_session_id = ?
   `).bind(now(), row.judge_id, session.id).run();
   return response(state(await getJudge(env.JUDGES_DB, row.judge_id)));
@@ -289,13 +291,13 @@ async function webhook(request, env) {
   return response({ received: true });
 }
 
-export async function handlePayment(request, env, pathname) {
-  // Step 2 is exposed only to explicitly configured Stripe test environments.
+export async function handlePayment(request, env, pathname, ctx) {
+  // Paid JUDGE routes are exposed only in explicitly configured Stripe test environments.
   if (pathname === '/api/payment/config' && request.method === 'GET') {
     return response({ enabled: env.PAYMENT_MODE === 'test' });
   }
   if (env.PAYMENT_MODE !== 'test') return error('not_found', 404);
-  const match = pathname.match(/^\/api\/judges\/([^/]+)(?:\/(payment\/verify|cancel))?$/);
+  const match = pathname.match(/^\/api\/judges\/([^/]+)(?:\/(payment\/verify|cancel|run|complete))?$/);
   if (!match && !['/api/judges', '/api/stripe/webhook'].includes(pathname)) return error('not_found', 404);
   const action = match?.[2];
   const method = match && !action ? 'GET' : 'POST';
@@ -307,11 +309,30 @@ export async function handlePayment(request, env, pathname) {
     const id = match[1];
     const token = request.headers.get('Authorization')?.match(/^Bearer ([0-9a-f]{64})$/)?.[1];
     if (!uuid.test(id) || !token) return error('judge_unavailable', 404);
-    const row = await getJudge(env.JUDGES_DB, id);
-    if (!sameHash(await tokenHash(token), row?.resume_token_hash)) return error('judge_unavailable', 404);
+    const db = env.JUDGES_DB;
+    let row = await getJudge(db, id);
+    const retryHash = action === 'complete' ? await tokenHash(`judge-completion:v1:${token}`) : null;
+    const canReplayCompletion = current => retryHash && current?.status === 'completed' &&
+      current.completed_at + day > now() && sameHash(retryHash, current.complete_retry_token_hash);
+
+    if (!sameHash(await tokenHash(token), row?.resume_token_hash) && !canReplayCompletion(row)) {
+      return error('judge_unavailable', 404);
+    }
     const limiter = action ? env.PAYMENT_ACTION_LIMITER : env.JUDGE_STATUS_LIMITER;
     const limited = await rateLimit(limiter, `judge:${id}:${action ?? 'status'}`);
     if (limited) return limited;
+    row = await refreshJudgment(db, row);
+    if (action === 'run') {
+      const body = await request.json().catch(() => null);
+      if (!['paid', 'retryable'].includes(body?.expected_status)) return error('invalid_expected_status', 400);
+      const result = await startJudgment(env, ctx, row, body.expected_status);
+      return response(state(result.row), result.started ? 202 : 200);
+    }
+    if (action === 'complete') {
+      row = await completeJudgment(db, row, retryHash);
+      if (canReplayCompletion(row) || row.status === 'expired') return response(state(row));
+      return row.status === 'completed' ? error('judge_unavailable', 404) : error('completion_not_ready', 409);
+    }
     return action ? await paymentAction(env, row, action) : response(state(row));
   } catch {
     return error('payment_unavailable', 503);

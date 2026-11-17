@@ -16,7 +16,7 @@ const files = new Map([
 createServer(async (request, response) => {
   const pathname = new URL(request.url, 'http://localhost').pathname;
   response.setHeader('Cache-Control', 'no-store');
-  if (/^\/api\/(?:judge|judges(?:\/[a-f0-9-]+(?:\/(?:cancel|payment\/verify))?)?|payment\/config|stripe\/webhook)$/.test(pathname)) {
+  if (/^\/api\/(?:judge|judges(?:\/[a-f0-9-]+(?:\/(?:cancel|payment\/verify|run|complete))?)?|payment\/config|stripe\/webhook)$/.test(pathname)) {
     try {
       const chunks = [];
       for await (const chunk of request) chunks.push(chunk);
@@ -32,7 +32,10 @@ createServer(async (request, response) => {
         redirect: 'manual',
         signal: AbortSignal.timeout(65000)
       });
-      response.writeHead(upstream.status, { 'Content-Type': 'application/json' });
+      const retryAfter = upstream.headers.get('Retry-After');
+      response.writeHead(upstream.status, {
+        'Content-Type': 'application/json', ...(retryAfter ? { 'Retry-After': retryAfter } : {})
+      });
       response.end(await upstream.text());
     } catch {
       response.writeHead(502, { 'Content-Type': 'application/json' });

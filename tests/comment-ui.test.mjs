@@ -270,8 +270,12 @@ test('wallet confirmation keeps JUDGE cancellation disabled until Stripe confirm
     { status: 'pending_payment', payment_confirmation: 'unpaid' },
     { status: 'paid' }
   ];
-  context.paymentRequest = async (record, action) => {
+  context.paymentRequest = async (record, action, expectedStatus) => {
     calls.push(action);
+    if (action === 'run') {
+      assert.equal(expectedStatus, 'paid');
+      return { status: 'processing', processing_started_at: Date.now() / 1000 };
+    }
     const next = confirmations.shift();
     if (next instanceof Error) throw next;
     return next;
@@ -313,9 +317,122 @@ test('wallet confirmation keeps JUDGE cancellation disabled until Stripe confirm
     assert.equal(verify.hidden, true);
     await events.get('confirm')(wallet);
     assert.match(controls['#wallet-feedback'].textContent, /testmode_charges_only/);
-    assert.match(app.innerHTML, /100円の支払いを確認/);
-    assert.deepEqual(calls, Array(4).fill('payment/verify'));
+    assert.match(app.innerHTML, /判定しています/);
+    assert.deepEqual(calls, [...Array(4).fill('payment/verify'), 'run']);
   } finally {
     context.document.querySelector = querySelector;
+  }
+});
+
+test('reload resumes paid JUDGE, recovers a lost run response and waits for explicit retry', async () => {
+  const record = { judge_id: 'paid-example', request_id: 'paid-request' };
+  const original = { ...Object.fromEntries(['paymentRequest', 'readActiveJudge', 'rememberJudgeId', 'setTimeout']
+    .map(name => [name, context[name]])), querySelector: context.document.querySelector };
+  const timers = [];
+  const calls = [];
+  let retry;
+  context.readActiveJudge = () => record;
+  context.rememberJudgeId = async data => data;
+  context.setTimeout = callback => timers.push(callback);
+  context.document.querySelector = selector => selector === '#retry-judge'
+    ? { addEventListener(type, callback) { retry = callback; } } : original.querySelector(selector);
+  const replies = [
+    { status: 'paid', judge_id: record.judge_id },
+    new Error('run response lost'),
+    { status: 'retryable' },
+    { status: 'processing', processing_started_at: Date.now() / 1000 }
+  ];
+  context.paymentRequest = async (active, action, expected) => {
+    assert.equal(active, record);
+    calls.push([action, expected]);
+    const reply = replies.shift();
+    if (reply instanceof Error) throw reply;
+    return reply;
+  };
+  try {
+    await context.startPayment();
+    assert.deepEqual(calls, [['status', undefined], ['run', 'paid']]);
+    await timers.shift()();
+    assert.match(app.innerHTML, /RETRY JUDGE/);
+    assert.equal(timers.length, 0);
+    assert.deepEqual(calls[2], ['status', undefined]);
+    retry();
+    assert.deepEqual(calls[3], ['run', 'retryable']);
+    await Promise.resolve();
+  } finally {
+    const { querySelector, ...globals } = original;
+    context.document.querySelector = querySelector;
+    Object.assign(context, globals);
+  }
+});
+
+test('paid result completion waits for HISTORY or an explicit skip and resumes a lost completion on reload', async () => {
+  const record = { judge_id: 'paid-history', request_id: 'history-request' };
+  const paidResult = { ...result, id: record.judge_id, judge_id: record.judge_id };
+  const original = { ...Object.fromEntries(['paymentRequest', 'readActiveJudge', 'rememberCompletion',
+    'clearActiveJudge'].map(name => [name, context[name]])),
+    querySelector: context.document.querySelector, setItem: context.localStorage.setItem };
+  const handlers = new Map();
+  const controls = { innerHTML: '', textContent: '' };
+  let active = record;
+  let writes = 0;
+  let failHistory = true;
+  const calls = [];
+  context.localStorage.setItem = (key, value) => {
+    if (failHistory) throw new Error('quota exceeded');
+    writes++;
+    original.setItem(key, value);
+  };
+  context.document.querySelector = selector => {
+    if (selector === '#completion-controls') return app.innerHTML.includes('id="completion-controls"') ? controls : null;
+    if (['#retry-history', '#skip-history', '#retry-completion'].includes(selector)) {
+      return { addEventListener: (type, callback) => handlers.set(selector, callback) };
+    }
+    return original.querySelector(selector);
+  };
+  context.readActiveJudge = () => active;
+  context.rememberCompletion = async (current, saveHistory) => {
+    if (saveHistory && !saveHistory()) return false;
+    active = { ...current, completion_pending: true };
+    return true;
+  };
+  context.clearActiveJudge = async () => { active = null; };
+  context.paymentRequest = async (current, action) => {
+    assert.equal(current.judge_id, active.judge_id);
+    assert.equal(active.completion_pending, true);
+    calls.push(action);
+    if (calls.length === 1) throw new Error('completion response lost');
+    return { status: 'completed' };
+  };
+  stored = null;
+  try {
+    await context.renderPaidResult(record, paidResult);
+    assert.match(app.innerHTML, /84<span>%/);
+    assert.match(controls.innerHTML, /保存せず終了.*終了後は再表示できません/);
+    assert.deepEqual(calls, []);
+    await handlers.get('#retry-history')();
+    assert.deepEqual(calls, []);
+    await handlers.get('#skip-history')();
+    assert.deepEqual(calls, ['complete']);
+    assert.equal(writes, 0);
+    assert.equal(active.completion_pending, true);
+    await context.startPayment();
+    assert.deepEqual(calls, ['complete', 'complete']);
+    assert.equal(active, null);
+    assert.match(app.innerHTML, /JUDGEが完了しました/);
+
+    active = record;
+    failHistory = false;
+    await context.renderPaidResult(record, paidResult);
+    assert.equal(writes, 1);
+    assert.equal(context.saveResult(paidResult), true);
+    assert.equal(writes, 1);
+    assert.equal(context.readHistory()[0].judge_id, record.judge_id);
+    assert.deepEqual(calls, ['complete', 'complete', 'complete']);
+  } finally {
+    const { querySelector, setItem, ...globals } = original;
+    Object.assign(context, globals);
+    context.document.querySelector = querySelector;
+    context.localStorage.setItem = setItem;
   }
 });
