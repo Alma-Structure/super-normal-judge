@@ -594,16 +594,34 @@ async function renderPayment(record, data) {
   const walletFeedback = document.querySelector('#wallet-feedback');
   const cancel = document.querySelector('#cancel-payment');
   const verify = document.querySelector('#verify-payment');
+  const bodyStyle = document.body.style;
+  const overflow = bodyStyle.getPropertyValue('overflow');
+  const overflowPriority = bodyStyle.getPropertyPriority('overflow');
   let element;
   let finished = false;
   let busy = false;
+  let confirming = false;
   let timer;
 
-  const finish = async next => {
-    if (finished) return;
+  const restoreScroll = () => {
+    // Stripe can leave the page locked before its confirm event or during teardown.
+    if (bodyStyle.getPropertyValue('overflow') === 'hidden' && overflow !== 'hidden') {
+      if (overflow) bodyStyle.setProperty('overflow', overflow, overflowPriority);
+      else bodyStyle.removeProperty('overflow');
+    }
+  };
+  const closeCheckout = () => {
     finished = true;
     clearTimeout(timer);
-    element?.destroy();
+    try {
+      element?.destroy();
+    } finally {
+      restoreScroll();
+    }
+  };
+  const finish = async next => {
+    if (finished) return;
+    closeCheckout();
     await renderPayment(record, next);
   };
   const schedulePoll = (delay = pollInterval) => {
@@ -614,6 +632,11 @@ async function renderPayment(record, data) {
     try {
       const next = await paymentRequest(record, 'status');
       if (finished) return;
+      // Stripe may still be closing its authentication dialog when Webhook marks the JUDGE paid.
+      if (confirming) {
+        schedulePoll();
+        return;
+      }
       if (next.status !== 'pending_payment' || next.payment_state !== 'checkout_available') {
         await finish(next);
         return;
@@ -621,9 +644,8 @@ async function renderPayment(record, data) {
       schedulePoll();
     } catch (error) {
       if (finished) return;
-      if (error.code === 'judge_unavailable') {
-        finished = true;
-        element?.destroy();
+      if (!confirming && error.code === 'judge_unavailable') {
+        closeCheckout();
         renderUnconfirmed(record);
         return;
       }
@@ -717,6 +739,7 @@ async function renderPayment(record, data) {
         return;
       }
       setBusy(true);
+      confirming = true;
       walletFeedback.hidden = true;
       let failure = '';
       try {
@@ -736,6 +759,9 @@ async function renderPayment(record, data) {
         else if (/billing address/i.test(detail)) failure = 'billing_address_error';
         else if (/unhandled|confirm event/i.test(detail)) failure = 'confirm_event_error';
         else failure = error?.name === 'IntegrationError' ? 'stripe_integration_error' : 'confirmation_interrupted';
+      } finally {
+        restoreScroll();
+        confirming = false;
       }
       if (finished) return;
       if (failure) {

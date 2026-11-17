@@ -227,9 +227,18 @@ test('live verdict boundaries use displayed percentage and original mock colors,
   assert.equal(context.getVerdict({ score: 1, verdict: 'SUPER_NORMAL' }).label, 'SUPER NORMAL');
 });
 
-test('wallet confirmation keeps JUDGE cancellation disabled until Stripe confirms unpaid', async () => {
+test('wallet confirmation keeps checkout mounted until Stripe finishes and cancellation disabled until unpaid', async () => {
   const events = new Map();
-  const element = { on: (name, handler) => events.set(name, handler), mount() {}, destroy() {} };
+  const bodyStyle = new Map();
+  let destroyCount = 0;
+  const element = {
+    on: (name, handler) => events.set(name, handler),
+    mount() {},
+    destroy() {
+      destroyCount++;
+      bodyStyle.set('overflow', 'hidden');
+    }
+  };
   const controls = Object.fromEntries(['express-checkout', 'payment-message', 'wallet-feedback', 'cancel-payment', 'verify-payment']
     .map(id => ['#' + id, {
       hidden: ['verify-payment', 'wallet-feedback'].includes(id), disabled: false,
@@ -237,9 +246,16 @@ test('wallet confirmation keeps JUDGE cancellation disabled until Stripe confirm
     }]));
   const { querySelector } = context.document;
   context.document.querySelector = selector => controls[selector] ?? querySelector(selector);
-  context.setTimeout = () => 1;
+  context.document.body = { style: {
+    getPropertyValue: name => bodyStyle.get(name) ?? '',
+    getPropertyPriority: () => '',
+    removeProperty: name => bodyStyle.delete(name)
+  } };
+  let poll;
+  context.setTimeout = callback => { poll = callback; return 1; };
   context.clearTimeout = () => {};
   let confirmCount = 0;
+  const { promise: confirmation, resolve: finishConfirmation } = Promise.withResolvers();
   context.loadStripe = async () => () => ({
     initCheckoutElementsSdk: () => ({
       createExpressCheckoutElement: ({ layout, paymentMethods }) => {
@@ -257,7 +273,7 @@ test('wallet confirmation keeps JUDGE cancellation disabled until Stripe confirm
             assert.equal(options.redirect, 'if_required');
             assert.equal(controls['#cancel-payment'].disabled, true);
             if (++confirmCount === 1) throw new Error('checkout confirmation response lost');
-            return { type: 'error', error: { code: 'testmode_charges_only' } };
+            return confirmation;
           }
         }
       })
@@ -272,6 +288,7 @@ test('wallet confirmation keeps JUDGE cancellation disabled until Stripe confirm
   ];
   context.paymentRequest = async (record, action, expectedStatus) => {
     calls.push(action);
+    if (action === 'status') return { status: 'paid' };
     if (action === 'run') {
       assert.equal(expectedStatus, 'paid');
       return { status: 'processing', processing_started_at: Date.now() / 1000 };
@@ -315,12 +332,23 @@ test('wallet confirmation keeps JUDGE cancellation disabled until Stripe confirm
     await events.get('verify-payment:click')();
     assert.equal(cancel.disabled, false);
     assert.equal(verify.hidden, true);
-    await events.get('confirm')(wallet);
+    bodyStyle.set('overflow', 'hidden');
+    const pendingConfirmation = events.get('confirm')(wallet);
+    await poll();
+    assert.equal(destroyCount, 0);
+    assert.equal(bodyStyle.get('overflow'), 'hidden');
+    assert.equal(controls['#express-checkout'].hidden, false);
+    assert.doesNotMatch(app.innerHTML, /判定しています/);
+    finishConfirmation({ type: 'error', error: { code: 'testmode_charges_only' } });
+    await pendingConfirmation;
+    assert.equal(bodyStyle.has('overflow'), false);
     assert.match(controls['#wallet-feedback'].textContent, /testmode_charges_only/);
     assert.match(app.innerHTML, /判定しています/);
-    assert.deepEqual(calls, [...Array(4).fill('payment/verify'), 'run']);
+    assert.equal(destroyCount, 1);
+    assert.deepEqual(calls, [...Array(3).fill('payment/verify'), 'status', 'payment/verify', 'run']);
   } finally {
     context.document.querySelector = querySelector;
+    delete context.document.body;
   }
 });
 
