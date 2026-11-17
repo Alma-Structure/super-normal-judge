@@ -44,11 +44,27 @@ MacとWindowsのChromeは利用者申告で同じChromeプロファイルを使�
 - WranglerでローカルD1とテスト用リモートD1にマイグレーションを適用し、保留中のマイグレーションがないことを確認した。テストWorkerに `JUDGES_DB` をバインドし、旧 `POST /api/judge` が404を返すことを確認した。
 - Sandboxで同じ作成要求を再送すると、同じJUDGEとCheckout Sessionが返った。同じ要求IDで入力を変えると409になった。未決済の直接確認、キャンセル後のD1の `canceled`、入力・認証データの削除、終端済み作成再送の拒否を確認した。
 - iPhone / Safariで決済したApple Payの `checkout.session.completed` が、テストWorkerに配信されHTTP 200だったことをWorkbenchで確認した。署名なしのPOSTはHTTP 400で拒否された。D1の `paid` と正規Webhookの到達は確認済み。直接確認とWebhookのどちらが先に書き込んだかは未判定。
+- 別のSandbox決済で、Chrome DevToolsが対象JUDGEの `/payment/verify` を実際にブロックしたことを確認した。同じ決済の `checkout.session.completed` がテストWorkerに配信されHTTP 200となり、D1は11月17日（時刻省略）（日本時間）にPaymentIntent ID付きの `paid` になった。これによりWebhook単独での `pending_payment → paid` を確認した。
 - Node.js 24で33件の自動テストが通過した。Stripeが両ウォレットを利用不可として通知した場合の購入不可案内は自動テストに含む。
 
-## 未検証・未確定
+## 残っている検証と後続ステップへの引き継ぎ
 
-- Android版ChromeでのGoogle Pay決済と、支払いハンドラを許可したMac版ChromeでのGoogle Payの `auto` 表示
-- 両ウォレットの同時表示、片方だけの表示、両方利用不可時の購入不可案内を、公開時に採用する設定で実機確認
-- ブラウザの `payment/verify` を遮断した状態での、Webhook単独による `pending_payment → paid`
-- 本番用Stripe設定・公開ドメインでの動作、ステップ3の判定自動開始、ステップ4の期限切れ確定と復旧
+### ステップ2の追加検証
+
+- Android版ChromeのGoogle Payは、Google Payを設定したAndroid実機で確認する。Google Payの決済からD1の `paid` までの経路は、Mac版・Windows版ChromeおよびMac版Safariで確認済み。
+- 支払いハンドラを許可したMac版Chromeで、Google Payの `auto` 表示は未検証。本番の表示設定を比較する場合の追加ケースとして扱う。
+
+### ステップ3 JUDGEライフサイクル
+
+- 直接確認とWebhookのどちらで決済を確定した場合も、D1の `paid` をブラウザが確認したら同じJUDGEの `/run` を自動実行する。リロード復帰時も同じ条件を使う。
+- 判定、再試行、結果再表示、HISTORY保存・完了を接続し、実機Sandbox決済後に判定開始まで進むことを確認する。
+
+### ステップ4 障害復旧・Cron・テスト
+
+- Stripe Sessionの照合保留と期限切れ確定、判定・コメント処理の復旧、Cronによるクリーンアップを実装・検証する。
+- 決済確認とWebhookの競合・再送、キャンセルや期限切れとの競合を通しで確認し、二重決済・二重判定を防げることを検証する。
+
+### ステップ5 公開準備
+
+- 対象OS・ブラウザで表示と決済の結果を比べ、本番のウォレット表示設定を決める。採用候補で、両方表示・片方のみ表示・両方利用不可時の案内をまずSandboxで実機確認する。
+- 採用設定を使い、本番Stripe設定と公開HTTPSドメインでウォレットの表示・決済、署名付きWebhookの到達、旧 `POST /api/judge` の無効化を公開前に確認する。
