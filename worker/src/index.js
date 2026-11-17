@@ -1,3 +1,4 @@
+import { cleanupJudges } from './cleanup.js';
 import { handlePayment } from './payments.js';
 import { fetchJev } from './jev.js';
 import { generateExplanation } from './openai.js';
@@ -7,6 +8,10 @@ export { buildState } from './jev.js';
 const requiredFields = ['vehicle', 'usage', 'part', 'partDescription', 'intent'];
 
 export default {
+  async scheduled(controller, env) {
+    await cleanupJudges(env);
+  },
+
   async fetch(request, env = {}, ctx) {
     const { pathname } = new URL(request.url);
 

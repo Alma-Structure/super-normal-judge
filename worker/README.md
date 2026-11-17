@@ -79,7 +79,9 @@ The legacy API has no application authentication or storage binding.
 Use an isolated Worker and Stripe test account configuration. Copy
 `wrangler.jsonc` to `wrangler.payment-test.local.jsonc` in this directory for
 local testing. Set `vars.PAYMENT_MODE` to `test`, and add a `d1_databases` entry
-with binding `JUDGES_DB`, a test database name and its UUID. Run from this directory:
+with binding `JUDGES_DB`, a test database name and its UUID. In an existing
+copy of the test config, also add `"triggers": { "crons": ["*/15 * * * *"] }`.
+Run from this directory:
 
 ```sh
 npx wrangler d1 migrations apply JUDGES_DB --local --config wrangler.payment-test.local.jsonc
@@ -106,7 +108,7 @@ After D1 reports `paid`, the browser sends `/run` with
 offer an explicit retry with `expected_status: "retryable"`. The same status
 endpoint redelivers the saved result once comment generation ends. The browser
 calls `/complete` after saving to local HISTORY or after the user chooses to
-end without saving. This uses the existing D1 migration.
+end without saving. Apply the D1 migrations before deploying the paid flow.
 
 ### Verify against Stripe Sandbox
 
@@ -149,6 +151,21 @@ end without saving. This uses the existing D1 migration.
 [Payment verification requirements](../docs/specs/payment-judge-lifecycle-v0.1.md#23-implementation-verification) ·
 [Stripe Express Checkout demo](https://docs.stripe.com/elements/express-checkout-element#try-the-demo) ·
 [Stripe webhook delivery checks](https://docs.stripe.com/webhooks)
+
+## Payment recovery and cleanup
+
+After the 14-minute creation window, an explicit checkout retry can recover
+an unbound Stripe Session through the paginated Sessions list and a separate
+Session lookup. State polling continues to read D1 only. Cron confirms
+expired pending payments against Stripe every 15 minutes, rechecking
+unresolved payments on subsequent runs. A payment that wins the race against
+expiration continues on the same JUDGE. [Stripe Session list](https://docs.stripe.com/api/checkout/sessions/list) · [Stripe expiration](https://docs.stripe.com/api/checkout/sessions/expire)
+
+The same Cron run recovers stale judgment and comment attempts and removes
+expired temporary JUDGE content, completion replay hashes, and terminal records
+past their two-year retention period. Cleanup runs in bounded batches. Apply
+`0002_payment_reconciliation.sql` to the test D1 before deploying the Worker
+with the updated trigger configuration. [Cloudflare Cron Triggers](https://developers.cloudflare.com/workers/configuration/cron-triggers/)
 
 ## Rate limiting
 

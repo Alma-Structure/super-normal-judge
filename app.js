@@ -371,7 +371,7 @@ async function startPayment(input) {
       return;
     }
     const initial = record.judge_id ? await paymentRequest(record, 'status') : null;
-    const resumeCheckout = !initial || ['checkout_available', 'checkout_preparing'].includes(initial.payment_state);
+    const resumeCheckout = !initial || ['checkout_available', 'checkout_preparing', 'session_reconciliation_pending'].includes(initial.payment_state);
     const data = resumeCheckout ? await paymentRequest(record, 'create') : initial;
     if (data.judge_id) record = await rememberJudgeId(record, data.judge_id);
     await renderPayment(record, data);

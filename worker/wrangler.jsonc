@@ -6,6 +6,7 @@
   "workers_dev": true,
   "preview_urls": false,
   "vars": { "PAYMENT_MODE": "legacy" },
+  "triggers": { "crons": ["*/15 * * * *"] },
   "build": {
     "command": "node ../scripts/build-assets.mjs",
     "watch_dir": ["../index.html", "../app.js", "../judge-api.mjs", "../styles.css", "../assets", "../scripts/build-assets.mjs"]

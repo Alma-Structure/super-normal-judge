@@ -7,18 +7,22 @@ import worker from '../src/index.js';
 
 function fixture(t) {
   const db = new DatabaseSync(':memory:');
-  db.exec(readFileSync(new URL('../migrations/0001_judges.sql', import.meta.url), 'utf8'));
+  for (const migration of ['0001_judges.sql', '0002_payment_reconciliation.sql']) {
+    db.exec(readFileSync(new URL(`../migrations/${migration}`, import.meta.url), 'utf8'));
+  }
   t.after(() => db.close());
   const limiter = { limit: async () => ({ success: true }) };
   const env = {
     PAYMENT_MODE: 'test',
     JUDGES_DB: {
+      batch: async statements => statements.map(statement => statement.all()),
       prepare(sql) {
         const stmt = db.prepare(sql);
         return {
           bind: (...args) => ({
             first: async () => stmt.get(...args) ?? null,
-            run: async () => stmt.run(...args)
+            run: async () => stmt.run(...args),
+            all: () => ({ results: stmt.all(...args) })
           })
         };
       }
@@ -46,6 +50,12 @@ function fixture(t) {
     assert.equal(options.redirect, 'manual');
     if (path === '/v1/account') return Response.json({ id: env.STRIPE_ACCOUNT_ID });
     if (path === '/v1/checkout/sessions') {
+      const query = new URL(url).searchParams;
+      if (options.method === 'GET') {
+        (stripe.lists ??= []).push(query);
+        if (stripe.listPage) return stripe.listPage(query);
+        return Response.json({ data: [], has_more: false });
+      }
       const params = new URLSearchParams(options.body);
       stripe.creation.push([options.headers['Idempotency-Key'], options.body]);
       stripe.session ??= {
@@ -62,6 +72,7 @@ function fixture(t) {
     }
     if (path.endsWith('/expire')) {
       stripe.expire++;
+      if (stripe.onExpire) await stripe.onExpire();
       if (stripe.payOnExpire) {
         stripe.session = { ...stripe.session, payment_status: 'paid', status: 'complete', payment_intent: 'pi_mock' };
         return Response.json({}, { status: 400 });
@@ -89,7 +100,7 @@ function fixture(t) {
     const digest = createHmac('sha256', env.STRIPE_WEBHOOK_SECRET).update(`${timestamp}.${body}`).digest('hex');
     return call('/api/stripe/webhook', { body, signature: `t=${timestamp},v1=${valid ? digest : '0'.repeat(64)}` });
   }
-  return { db, env, stripe, call, sendWebhook, input, background, create: () => call('/api/judges', { body: input }) };
+  return { db, env, stripe, call, sendWebhook, input, background, cron: () => worker.scheduled({}, env), create: () => call('/api/judges', { body: input }) };
 }
 
 test('creation recovers the same Session after a lost Stripe response and rejects changed inputs', async t => {
@@ -359,4 +370,209 @@ test('Jev results arriving at 15 seconds time out and OpenAI is capped at 10 sec
   const { data } = await call(base, { method: 'GET' });
   assert.equal(data.status, 'result_ready');
   assert.equal(data.comment_status, 'failed');
+});
+
+test('read-only recovery follows every Stripe page and resumes the existing checkout within 30 minutes', async t => {
+  const { db, stripe, call, create } = fixture(t);
+  const start = Date.now();
+  let clock = start;
+  t.mock.method(Date, 'now', () => clock);
+  stripe.loseCreationResponse = true;
+  assert.equal((await create()).status, 503);
+  const id = db.prepare('SELECT judge_id FROM judges').get().judge_id;
+  const base = `/api/judges/${id}`;
+  clock += 14 * 60 * 1000;
+  const other = { id: 'cs_test_Other', client_reference_id: 'another JUDGE' };
+  stripe.listPage = query => Response.json(query.has('starting_after')
+    ? { data: [stripe.session], has_more: false }
+    : { data: [other], has_more: true });
+
+  assert.equal((await call(base, { method: 'GET' })).data.payment_state, 'session_reconciliation_pending');
+  assert.equal(stripe.lists, undefined);
+  const attempts = await Promise.all([create(), create()]);
+  const recovered = attempts.find(({ data }) => data.checkout);
+  assert.equal(recovered.data.judge_id, id);
+  for (const attempt of attempts) {
+    if (attempt.data.checkout) assert.deepEqual(attempt.data, recovered.data);
+    else assert.equal(attempt.data.code, 'session_reconciliation_pending');
+  }
+  assert.equal(stripe.creation.length, 1);
+  assert.equal(stripe.lists.length, 2);
+  assert.equal(stripe.lists[1].get('starting_after'), other.id);
+  assert.equal(stripe.lists[0].has('status'), false);
+  assert.ok(Number(stripe.lists[0].get('created[lte]')) > Math.floor(start / 1000) + 14 * 60);
+  assert.equal(db.prepare('SELECT stripe_session_id FROM judges').get().stripe_session_id, stripe.session.id);
+});
+
+test('unresolved Checkout Sessions remain pending across expiry checks without a creation POST', async t => {
+  const { db, stripe, create, cron } = fixture(t);
+  let clock = Date.now();
+  t.mock.method(Date, 'now', () => clock);
+  stripe.loseCreationResponse = true;
+  await create();
+  clock += 30 * 60 * 1000;
+  const cases = [
+    () => Response.json({ data: [], has_more: false }),
+    () => Response.json({ data: [stripe.session, { ...stripe.session, id: 'cs_test_Duplicate' }], has_more: false }),
+    () => Response.json({ data: [], has_more: true }),
+    query => query.has('starting_after') ? Response.json({}, { status: 502 }) :
+      Response.json({ data: [stripe.session], has_more: true }),
+    () => Response.json({ data: [{ ...stripe.session, id: 'cs_test_Contradiction' }], has_more: false }),
+    () => Response.json({ data: [stripe.session], has_more: false })
+  ];
+  for (const [index, page] of cases.entries()) {
+    stripe.listPage = page;
+    if (index === cases.length - 1) stripe.session.currency = 'usd';
+    await cron();
+    const row = db.prepare('SELECT * FROM judges').get();
+    assert.equal(row.status, 'pending_payment');
+    assert.equal(row.stripe_session_id, null);
+    assert.ok(row.resume_token_hash && row.vehicle);
+    const lists = stripe.lists.length;
+    await cron();
+    assert.equal(stripe.lists.length, lists);
+    clock += 15 * 60 * 1000;
+  }
+  assert.equal(stripe.creation.length, 1);
+  assert.equal(stripe.expire, 0);
+});
+
+test('Cron expires unpaid Stripe Sessions and keeps the JUDGE when payment wins the race', async t => {
+  for (const scenario of ['naturally_expired', 'open', 'paid', 'pay_on_expire', 'concurrent_webhook', 'unknown']) {
+    await t.test(scenario, async t => {
+      const { db, stripe, create, call, sendWebhook, cron } = fixture(t);
+      let clock = Date.now();
+      t.mock.method(Date, 'now', () => clock);
+      if (scenario === 'paid') stripe.loseCreationResponse = true;
+      await create();
+      const id = db.prepare('SELECT judge_id FROM judges').get().judge_id;
+      const base = `/api/judges/${id}`;
+      clock += 30 * 60 * 1000;
+      if (scenario === 'naturally_expired') stripe.session.status = 'expired';
+      if (scenario === 'paid') {
+        Object.assign(stripe.session, { status: 'complete', payment_status: 'paid', payment_intent: 'pi_mock' });
+        stripe.listPage = () => Response.json({ data: [stripe.session], has_more: false });
+      }
+      if (scenario === 'pay_on_expire') stripe.payOnExpire = true;
+      let webhookResult, verifyResult;
+      if (scenario === 'concurrent_webhook') {
+        stripe.payOnExpire = true;
+        stripe.onExpire = async () => {
+          Object.assign(stripe.session, { status: 'complete', payment_status: 'paid', payment_intent: 'pi_mock' });
+          webhookResult = await sendWebhook();
+          verifyResult = await call(base + '/payment/verify');
+        };
+      }
+      if (scenario === 'unknown') stripe.session.payment_intent = { id: 'pi_unknown', status: 'processing' };
+      const reads = stripe.reads;
+      assert.equal((await call(base, { method: 'GET' })).data.payment_state, 'expiration_pending');
+      assert.equal(stripe.reads, reads);
+      await Promise.all([cron(), cron()]);
+      if (scenario === 'concurrent_webhook') {
+        assert.equal(webhookResult?.status, 200);
+        assert.equal(verifyResult?.data.status, 'paid');
+      }
+      const row = db.prepare('SELECT * FROM judges').get();
+      if (['paid', 'pay_on_expire', 'concurrent_webhook'].includes(scenario)) {
+        assert.equal(row.status, 'paid');
+        assert.equal(row.stripe_payment_intent_id, 'pi_mock');
+        assert.equal(row.expires_at, row.paid_at + 86400);
+        assert.ok(row.resume_token_hash);
+        assert.equal((await sendWebhook()).status, 200);
+        assert.equal(db.prepare('SELECT paid_at FROM judges').get().paid_at, row.paid_at);
+      } else if (scenario === 'unknown') {
+        assert.equal(row.status, 'pending_payment');
+        assert.ok(row.resume_token_hash);
+      } else {
+        assert.equal(row.status, 'expired');
+        assert.equal(row.expired_reason, 'pending_payment_timeout');
+        assert.equal(row.resume_token_hash, null);
+        assert.equal(row.vehicle, null);
+        assert.equal(row.payment_reconcile_after, 0);
+        assert.equal(row.stripe_creation_params, null);
+        assert.ok(row.stripe_session_id && row.request_id_hmac);
+      }
+      assert.equal(stripe.expire, ['open', 'pay_on_expire', 'concurrent_webhook'].includes(scenario) ? 1 : 0);
+      assert.equal(stripe.creation.length, 1);
+    });
+  }
+});
+
+test('Cron recovers stale judgments and prunes retention without browser access', async t => {
+  const { db, create, cron, stripe } = fixture(t);
+  const created = await create();
+  const original = created.data.judge_id;
+  const at = Math.floor(Date.now() / 1000);
+  t.mock.method(Date, 'now', () => at * 1000);
+  const old = db.prepare("SELECT unixepoch(?, 'unixepoch', '-2 years') AS cutoff").get(at).cutoff;
+  const seed = db.prepare(`
+    INSERT INTO judges (judge_id, request_id_hmac, request_id_hmac_key_version, status, created_at,
+      stripe_account_id, stripe_api_version, stripe_livemode, resume_token_hash, vehicle,
+      expires_at, processing_attempt_id, processing_started_at, comment_status, comment_started_at,
+      complete_retry_token_hash, completed_at, expired_at, canceled_at)
+    VALUES (?, ?, 1, ?, ?, 'acct_testAccount', '2026-03-25.dahlia', 0, 'auth', 'vehicle',
+      ?, 'attempt', ?, ?, ?, ?, ?, ?, ?)
+  `);
+  function add(id, status, expires = null, { processing = null, comment = null, hash = null, ended = null } = {}) {
+    seed.run(id, id, status, at - 3000, expires, processing, comment === null ? null : 'pending', comment, hash,
+      status === 'completed' ? ended : null, status === 'expired' ? ended : null, status === 'canceled' ? ended : null);
+  }
+  add('young-attempt', 'processing', at - 1, { processing: at - 20 });
+  add('recover-attempt', 'processing', at + 1, { processing: at - 21 });
+  add('expire-attempt', 'processing', at, { processing: at - 21 });
+  add('expire-paid', 'paid', at);
+  add('expire-retry', 'retryable', at);
+  add('expire-result', 'result_ready', at, { comment: at - 15 });
+  add('recover-comment', 'result_ready', at + 1, { comment: at - 15 });
+  add('young-comment', 'result_ready', at + 1, { comment: at - 14 });
+  add('fresh-completion', 'completed', null, { hash: 'retry', ended: at - 86399 });
+  add('old-completion', 'completed', null, { hash: 'retry', ended: at - 86400 });
+  for (const status of ['completed', 'expired', 'canceled']) {
+    add(`remove-${status}`, status, null, { ended: old });
+    add(`retain-${status}`, status, null, { ended: old + 1 });
+  }
+
+  await cron();
+  const lookup = db.prepare('SELECT * FROM judges WHERE judge_id = ?');
+  assert.equal(lookup.get(original).status, 'pending_payment');
+  assert.equal(stripe.reads, 0);
+  assert.equal(lookup.get('young-attempt').status, 'processing');
+  assert.equal(lookup.get('recover-attempt').status, 'retryable');
+  assert.equal(lookup.get('recover-attempt').processing_attempt_id, null);
+  for (const id of ['expire-attempt', 'expire-paid', 'expire-retry', 'expire-result']) {
+    const row = lookup.get(id);
+    assert.equal(row.status, 'expired');
+    assert.equal(row.expired_reason, id === 'expire-result' ? 'result_retention_timeout' : 'unfinished_judge_timeout');
+    assert.equal(row.resume_token_hash, null);
+    assert.equal(row.vehicle, null);
+  }
+  assert.equal(lookup.get('recover-comment').comment_status, 'failed');
+  assert.equal(lookup.get('young-comment').comment_status, 'pending');
+  assert.equal(lookup.get('fresh-completion').complete_retry_token_hash, 'retry');
+  assert.equal(lookup.get('old-completion').complete_retry_token_hash, null);
+  for (const status of ['completed', 'expired', 'canceled']) {
+    assert.ok(lookup.get(`retain-${status}`).request_id_hmac);
+    assert.equal(lookup.get(`remove-${status}`), undefined);
+  }
+});
+
+test('Cron conditionally skips an attempt replaced after its initial read', async t => {
+  const { db, env, create, cron } = fixture(t);
+  await create();
+  db.exec(`
+    UPDATE judges SET status = 'processing', expires_at = unixepoch() + 300,
+      processing_attempt_id = 'original_attempt', processing_started_at = unixepoch() - 40
+  `);
+  const batch = env.JUDGES_DB.batch;
+  env.JUDGES_DB.batch = async statements => {
+    const result = await batch(statements);
+    if (result[1]?.results[0]?.processing_attempt_id === 'original_attempt') {
+      db.exec("UPDATE judges SET processing_attempt_id = 'replacement_attempt'");
+    }
+    return result;
+  };
+  await cron();
+  assert.deepEqual({ ...db.prepare('SELECT status, processing_attempt_id FROM judges').get() }, {
+    status: 'processing', processing_attempt_id: 'replacement_attempt'
+  });
 });

@@ -8,6 +8,7 @@ const sessionIdPattern = /^cs_(?:test|live)_[a-zA-Z0-9]+$/;
 const terminal = new Set(['completed', 'expired', 'canceled']);
 const encoder = new TextEncoder();
 const minute = 60;
+const reconciliationDelay = 15 * minute;
 const response = (body, status = 200, headers = {}) =>
   Response.json(body, { status, headers: { 'Cache-Control': 'no-store', ...headers } });
 const error = (code, status) => response({ code }, status);
@@ -71,12 +72,14 @@ class StripeError extends Error {
   }
 }
 
-async function stripe(env, path, { method = 'GET', params, key, version = env.STRIPE_API_VERSION } = {}) {
+async function stripe(env, path, { method = 'GET', params, key, version = env.STRIPE_API_VERSION, deadline } = {}) {
   const headers = { Authorization: `Bearer ${env.STRIPE_SECRET_KEY}`, 'Stripe-Version': version };
   if (params) headers['Content-Type'] = 'application/x-www-form-urlencoded';
   if (key) headers['Idempotency-Key'] = key;
+  const remaining = deadline ? deadline - Date.now() : 10000;
+  if (remaining <= 0) throw new Error('Stripe reconciliation timed out');
   const result = await fetch(`https://api.stripe.com/v1/${path}`, {
-    method, headers, body: params, redirect: 'manual', signal: AbortSignal.timeout(10000)
+    method, headers, body: params, redirect: 'manual', signal: AbortSignal.timeout(Math.min(10000, remaining))
   });
   if (!result.ok) throw new StripeError(result.status);
   return result.json();
@@ -84,7 +87,7 @@ async function stripe(env, path, { method = 'GET', params, key, version = env.ST
 
 function checkSession(row, session) {
   const params = new URLSearchParams(row.stripe_creation_params);
-  return sessionIdPattern.test(session.id) &&
+  return sessionIdPattern.test(session?.id) &&
     (!row.stripe_session_id || row.stripe_session_id === session.id) &&
     session.client_reference_id === row.judge_id && session.livemode === Boolean(row.stripe_livemode) &&
     session.mode === 'payment' && session.ui_mode === params.get('ui_mode') &&
@@ -98,20 +101,19 @@ function isOpenUnpaid(session) {
     (intent === null || ['requires_payment_method', 'canceled'].includes(intent?.status));
 }
 
-function getSession(env, row, id = row.stripe_session_id, expandPayment = false) {
+function getSession(env, row, id = row.stripe_session_id, expandPayment = false, deadline) {
   if (!sessionIdPattern.test(id) || row.stripe_account_id !== env.STRIPE_ACCOUNT_ID) {
     throw new Error('Invalid Stripe session reference');
   }
   const query = expandPayment ? '?expand%5B%5D=payment_intent' : '';
-  return stripe(env, `checkout/sessions/${id}${query}`, { version: row.stripe_api_version });
+  return stripe(env, `checkout/sessions/${id}${query}`, { version: row.stripe_api_version, deadline });
 }
 
 async function bindSession(db, row, id) {
   await db.prepare(`
     UPDATE judges SET stripe_session_id = ?
-    WHERE judge_id = ? AND status = 'pending_payment'
-      AND (stripe_session_id IS NULL OR stripe_session_id = ?)
-  `).bind(id, row.judge_id, id).run();
+    WHERE judge_id = ? AND status = 'pending_payment' AND stripe_session_id IS NULL
+  `).bind(id, row.judge_id).run();
   return getJudge(db, row.judge_id);
 }
 
@@ -119,13 +121,112 @@ async function applyPayment(db, row, session) {
   const paidAt = now();
   await db.prepare(`
     UPDATE judges SET status = 'paid', paid_at = ?, expires_at = ?,
-      stripe_session_id = ?, stripe_payment_intent_id = ?
+      stripe_session_id = ?, stripe_payment_intent_id = ?, payment_reconcile_after = 0
     WHERE judge_id = ? AND status = 'pending_payment'
       AND (stripe_session_id IS NULL OR stripe_session_id = ?)
   `).bind(paidAt, paidAt + day, session.id,
     typeof session.payment_intent === 'string' ? session.payment_intent : session.payment_intent?.id ?? null,
     row.judge_id, session.id).run();
   return getJudge(db, row.judge_id);
+}
+
+async function findSession(env, row) {
+  const deadline = Date.now() + 20000;
+  const options = { version: row.stripe_api_version, deadline };
+  if (row.stripe_account_id !== env.STRIPE_ACCOUNT_ID) return null;
+  const account = await stripe(env, 'account', options);
+  if (account.id !== row.stripe_account_id) return null;
+
+  // Allow for Stripe clock skew and delayed processing of the original request.
+  const query = new URLSearchParams({
+    'created[gte]': String(Math.max(0, row.created_at - 5 * minute)),
+    'created[lte]': String(row.created_at + 50 * minute),
+    limit: '100'
+  });
+  const seen = new Set();
+  let candidate;
+  for (;;) {
+    const page = await stripe(env, `checkout/sessions?${query}`, options);
+    if (!Array.isArray(page.data) || typeof page.has_more !== 'boolean') return null;
+    for (const session of page.data) {
+      if (!sessionIdPattern.test(session?.id) || seen.has(session.id)) return null;
+      seen.add(session.id);
+      if (session.client_reference_id === row.judge_id) {
+        if (candidate) return null;
+        candidate = session.id;
+      }
+    }
+    if (!page.has_more) break;
+    if (!page.data.length) return null;
+    query.set('starting_after', page.data.at(-1).id);
+  }
+  return candidate ? getSession(env, row, candidate, true, deadline) : null;
+}
+
+function claimPaymentCheck(db, row, at, delay) {
+  return db.prepare(`
+    UPDATE judges SET payment_reconcile_after = ?
+    WHERE judge_id = ? AND status = 'pending_payment' AND payment_reconcile_after <= ?
+    RETURNING *
+  `).bind(at + delay, row.judge_id, at).first();
+}
+
+async function recoverCheckout(env, row) {
+  const at = now();
+  row = await claimPaymentCheck(env.JUDGES_DB, row, at, minute);
+  if (!row || at >= row.expires_at) return null;
+  try {
+    return row.stripe_session_id ? await getSession(env, row, row.stripe_session_id, true) :
+      await findSession(env, row);
+  } catch {
+    return null;
+  }
+}
+
+function expireSession(env, row, session, key) {
+  return stripe(env, `checkout/sessions/${session.id}/expire`, {
+    method: 'POST', key, version: row.stripe_api_version
+  });
+}
+
+async function reconcileExpiredPayment(env, candidate, at) {
+  const db = env.JUDGES_DB;
+  const row = await claimPaymentCheck(db, candidate, at, reconciliationDelay);
+  if (!row || row.expires_at > at) return;
+  let session = row.stripe_session_id ? await getSession(env, row, row.stripe_session_id, true) :
+    await findSession(env, row);
+  if (!session || !checkSession(row, session)) return;
+  const current = await bindSession(db, row, session.id);
+  if (current.status !== 'pending_payment' || current.stripe_session_id !== session.id) return;
+
+  if (isOpenUnpaid(session)) {
+    try {
+      session = await expireSession(env, current, session, `expire-checkout:${row.judge_id}`);
+    } catch {
+      session = await getSession(env, current, current.stripe_session_id, true);
+    }
+  }
+  if (!checkSession(current, session)) return;
+  if (session.payment_status === 'paid') {
+    await applyPayment(db, current, session);
+  } else if (session.status === 'expired' && session.payment_status === 'unpaid') {
+    await db.prepare(`
+      UPDATE judges SET status = 'expired', expired_at = ?, expired_reason = 'pending_payment_timeout',
+        ${clearContent}
+      WHERE judge_id = ? AND status = 'pending_payment' AND stripe_session_id = ? AND expires_at <= ?
+    `).bind(now(), row.judge_id, session.id, at).run();
+  }
+}
+
+export async function reconcileExpiredPayments(env, at) {
+  if (!stripeConfigured(env)) throw new Error('Stripe reconciliation is not configured');
+  const { results } = await env.JUDGES_DB.prepare(`
+    SELECT judge_id FROM judges
+    WHERE status = 'pending_payment' AND MAX(expires_at, payment_reconcile_after) <= ?
+    ORDER BY MAX(expires_at, payment_reconcile_after) LIMIT 4
+  `).bind(at).all();
+  // Each row is claimed before Stripe access. Transient failures leave it due for a later run.
+  await Promise.allSettled(results.map(row => reconcileExpiredPayment(env, row, at)));
 }
 
 async function create(request, env) {
@@ -183,21 +284,24 @@ async function create(request, env) {
   let session;
   if (row.stripe_session_id) {
     session = await getSession(env, row, row.stripe_session_id, true);
+  } else if (now() >= row.created_at + 14 * minute) {
+    session = await recoverCheckout(env, row);
   } else {
-    if (row.stripe_account_id !== env.STRIPE_ACCOUNT_ID || now() >= row.created_at + 14 * minute) return reconcile(row);
+    if (row.stripe_account_id !== env.STRIPE_ACCOUNT_ID) return reconcile(row);
     const account = await stripe(env, 'account', { version: row.stripe_api_version });
-    if (account.id !== row.stripe_account_id || now() >= row.created_at + 14 * minute) return reconcile(row);
+    if (account.id !== row.stripe_account_id) return reconcile(row);
+    if (now() >= row.created_at + 14 * minute) return reconcile(row);
     try {
       session = await stripe(env, 'checkout/sessions', {
         method: 'POST', params: row.stripe_creation_params, key: row.stripe_idempotency_key,
         version: row.stripe_api_version
       });
     } catch (failure) {
-      if (failure instanceof StripeError && ![409, 429].includes(failure.status)) return reconcile(row);
-      throw failure;
+      if (!(failure instanceof StripeError) || [409, 429].includes(failure.status)) throw failure;
+      session = await recoverCheckout(env, row);
     }
   }
-  if (!checkSession(row, session)) return reconcile(row);
+  if (!session || !checkSession(row, session)) return reconcile(row);
   if (session.payment_status === 'paid') {
     row = await applyPayment(db, row, session);
   } else {
@@ -234,9 +338,7 @@ async function paymentAction(env, row, action) {
 
   let expired;
   try {
-    expired = await stripe(env, `checkout/sessions/${session.id}/expire`, {
-      method: 'POST', key: `cancel-checkout:${row.judge_id}`, version: row.stripe_api_version
-    });
+    expired = await expireSession(env, row, session, `cancel-checkout:${row.judge_id}`);
   } catch {
     const latest = await getSession(env, row);
     if (checkSession(row, latest) && latest.payment_status === 'paid') {

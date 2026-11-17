@@ -1,0 +1,50 @@
+import { commentStaleAfter, day, judgmentRecovery, now, processingStaleAfter } from './lifecycle.js';
+import { reconcileExpiredPayments } from './payments.js';
+
+export async function cleanupJudges(env) {
+  if (env.PAYMENT_MODE !== 'test') return;
+  const db = env.JUDGES_DB;
+  if (!db) throw new Error('JUDGE cleanup is not configured');
+  const at = now();
+
+  // Keep the scheduled run within the D1 query budget even when every batch is full.
+  const recoveryLimit = 7;
+  const recoveryFields = 'judge_id, status, expires_at, processing_attempt_id, processing_started_at, comment_status, comment_started_at';
+  const recoveryCandidates = await db.batch([
+    db.prepare(`
+      SELECT ${recoveryFields} FROM judges WHERE status IN ('paid', 'retryable', 'result_ready') AND expires_at <= ?
+      ORDER BY status, expires_at LIMIT ?
+    `).bind(at, recoveryLimit),
+    db.prepare(`
+      SELECT ${recoveryFields} FROM judges WHERE status = 'processing' AND processing_started_at < ?
+      ORDER BY processing_started_at LIMIT ?
+    `).bind(at - processingStaleAfter, recoveryLimit),
+    db.prepare(`
+      SELECT ${recoveryFields} FROM judges WHERE status = 'result_ready' AND comment_status = 'pending'
+        AND comment_started_at <= ? AND expires_at > ?
+      ORDER BY comment_started_at LIMIT ?
+    `).bind(at - commentStaleAfter, at, recoveryLimit)
+  ]);
+  const statements = recoveryCandidates.flatMap(({ results }) =>
+    results.map(row => judgmentRecovery(db, row, at)).filter(Boolean));
+  if (statements.length) await db.batch(statements);
+
+  // Limit the work per run and use the per-status retention indexes.
+  const retention = [['completed', 'completed_at'], ['expired', 'expired_at'], ['canceled', 'canceled_at']];
+  await db.batch([
+    db.prepare(`
+      UPDATE judges SET complete_retry_token_hash = NULL WHERE judge_id IN (
+        SELECT judge_id FROM judges WHERE status = 'completed' AND complete_retry_token_hash IS NOT NULL
+          AND completed_at <= ? ORDER BY completed_at LIMIT 100
+      )
+    `).bind(at - day),
+    ...retention.map(([status, column]) => db.prepare(`
+      DELETE FROM judges WHERE judge_id IN (
+        SELECT judge_id FROM judges WHERE status = ? AND ${column} <= unixepoch(?, 'unixepoch', '-2 years')
+          AND unixepoch(${column}, 'unixepoch', '+2 years') <= ?
+        ORDER BY ${column} LIMIT 100
+      )
+    `).bind(status, at, at))
+  ]);
+  await reconcileExpiredPayments(env, at);
+}
