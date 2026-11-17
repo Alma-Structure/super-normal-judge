@@ -54,6 +54,17 @@ input:focus, textarea:focus { border-color: #111; box-shadow: 0 1px #111; }
 .form-error { color: #a42626; }
 button:disabled { opacity: .45; cursor: wait; }
 
+.checkout { max-width: 680px; line-height: 1.75; }
+.checkout .checkout-price { margin-bottom: 20px; }
+.checkout-price strong { font-size: 32px; }
+.checkout-conditions { margin: 0 0 28px; padding-inline-start: 1.4em; }
+.checkout-conditions li + li { margin-top: 8px; }
+.checkout h2 { margin-bottom: 8px; font-size: 18px; }
+.checkout-input { margin: 0 0 24px; }
+.checkout-input dt { border-top: 1px solid var(--line); padding-top: 8px; font-size: 13px; font-weight: 700; }
+.checkout-input dd { margin: 0 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.checkout button + p { margin-top: 16px; overflow-wrap: anywhere; }
+
 .judging { min-height: 66vh; display: grid; place-items: center; text-align: center; }
 .judging h1 { margin: 0; font-size: clamp(50px, 10vw, 112px); letter-spacing: -.055em; }
 .judging .status { color: var(--muted); font-size: 12px; letter-spacing: .08em; }

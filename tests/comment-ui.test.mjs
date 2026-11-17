@@ -299,7 +299,14 @@ test('wallet confirmation keeps checkout mounted until Stripe finishes and cance
   };
 
   try {
-    await context.renderPayment({ judge_id: 'example' }, { checkout: { client_secret: 'secret', publishable_key: 'pk_test_example' } });
+    await context.renderPayment({
+      judge_id: 'example', vehicle: '車両A', usage: '通勤', part: '部品B',
+      partDescription: '<script>確認する入力</script>', intent: '整備'
+    }, { checkout: { client_secret: 'secret', publishable_key: 'pk_test_example' } });
+    assert.match(app.innerHTML, /100円<\/strong>（税込）/);
+    assert.match(app.innerHTML, /支払い確認から24時間以内に、追加料金なし/);
+    assert.match(app.innerHTML, /結果の保存から24時間以内/);
+    assert.match(app.innerHTML, /車両A[\s\S]*通勤[\s\S]*部品B[\s\S]*&lt;script&gt;確認する入力&lt;\/script&gt;[\s\S]*整備[\s\S]*id="express-checkout"/);
     const status = controls['#payment-message'];
     const ready = events.get('ready');
     ready({ availablePaymentMethods: undefined });
