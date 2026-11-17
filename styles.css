@@ -23,9 +23,9 @@ nav { display: flex; gap: 28px; }
 nav button { border: 0; padding: 8px 0; background: transparent; color: var(--muted); font-size: 12px; font-weight: 700; letter-spacing: .08em; cursor: pointer; }
 nav button:hover, nav button[aria-current="page"] { color: #111; }
 main { min-height: calc(100vh - 180px); outline: none; }
-footer { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 12px 24px; padding: 22px 0 32px; border-top: 1px solid var(--line); color: var(--muted); font-size: 10px; line-height: 1.8; letter-spacing: .06em; }
+footer { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 12px 24px; padding: 22px 0 32px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; line-height: 1.8; letter-spacing: .06em; }
 .footer-credit span { display: block; }
-.footer-legal { flex-wrap: wrap; justify-content: flex-end; gap: 4px 16px; font-size: 12px; }
+.footer-legal { flex-wrap: wrap; justify-content: flex-end; gap: 4px 16px; }
 
 .screen { padding: clamp(48px, 8vw, 108px) 0; animation: enter .28s ease both; }
 @keyframes enter { from { opacity: 0; transform: translateY(5px); } }
@@ -147,7 +147,7 @@ a.wordmark { color: inherit; text-decoration: none; }
   .app-shell { padding: 0 18px; }
   .site-header { height: 76px; }
   nav { gap: 13px; }
-  nav button { font-size: 9px; }
+  .site-header nav button { font-size: 11px; }
   .screen { padding: 48px 0 64px; }
   .input-layout, .about-grid, .result-details { grid-template-columns: 1fr; }
   .intro-lockup { position: static; }
