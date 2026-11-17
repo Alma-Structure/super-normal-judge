@@ -35,3 +35,5 @@ CloudflareのテストWorker `example-sandbox-db`、専用のテスト用D1、St
 ## 公開前に残っている実測
 
 通常の有料フローで、状態取得が約1秒間隔で行われ、処理終了後にポーリングが止まることを実測する。あわせて、通常の操作でレート制限に達しないことを確認する。測定条件は[確定仕様のレート制限とタイミング](../specs/payment-judge-lifecycle-v0.1.md#rate-limits)を参照。
+
+[ステップ5の測定手順と結果](payment-step-5.md#通常の有料フローの計測)

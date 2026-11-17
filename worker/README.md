@@ -150,6 +150,7 @@ the D1 migrations before deploying the paid flow.
 
 [Step 2 payment verification](../docs/verification/payment-step-2.md) ·
 [Steps 3–4 lifecycle and recovery verification](../docs/verification/payment-step-3-and-4.md) ·
+[Step 5 release preparation and production checklist](../docs/verification/payment-step-5.md) ·
 [Payment verification requirements](../docs/specs/payment-judge-lifecycle-v0.1.md#23-implementation-verification) ·
 [Stripe Express Checkout demo](https://docs.stripe.com/elements/express-checkout-element#try-the-demo) ·
 [Stripe webhook delivery checks](https://docs.stripe.com/webhooks)
