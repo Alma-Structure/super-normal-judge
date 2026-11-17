@@ -74,7 +74,7 @@ percentage formula is used only to inform OpenAI, never to let it assign scores.
 
 The legacy API has no application authentication or storage binding.
 
-## Step 2 payment test connection
+## Payment test environment
 
 Use an isolated Worker and Stripe test account configuration. Copy
 `wrangler.jsonc` to `wrangler.payment-test.local.jsonc` in this directory for
@@ -147,7 +147,8 @@ end without saving. Apply the D1 migrations before deploying the paid flow.
    code. Keep credentials, wallet details, and full payloads out of the record.
    Verify the JUDGE's status before retrying or starting another one.
 
-[Stage 2 verification record](../docs/verification/payment-step-2.md) ·
+[Step 2 payment verification](../docs/verification/payment-step-2.md) ·
+[Steps 3–4 lifecycle and recovery verification](../docs/verification/payment-step-3-and-4.md) ·
 [Payment verification requirements](../docs/specs/payment-judge-lifecycle-v0.1.md#23-implementation-verification) ·
 [Stripe Express Checkout demo](https://docs.stripe.com/elements/express-checkout-element#try-the-demo) ·
 [Stripe webhook delivery checks](https://docs.stripe.com/webhooks)

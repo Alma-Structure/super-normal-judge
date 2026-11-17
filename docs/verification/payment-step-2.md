@@ -2,7 +2,7 @@
 
 対象は `sandbox-worker.example.com`、専用D1、Stripe Sandbox。実機検証は2026年11月16日〜18日（日本時間）。ステップ2の決済画面はD1の `paid` を確認した時点で止まる。判定の自動開始はステップ3で接続する。
 
-[確定仕様](../specs/payment-judge-lifecycle-v0.1.md) · [テスト環境の接続・検証手順](../../worker/README.md#step-2-payment-test-connection)
+[確定仕様](../specs/payment-judge-lifecycle-v0.1.md) · [テスト環境の接続・検証手順](../../worker/README.md#payment-test-environment)
 
 ## OS・ブラウザ別の結果
 
@@ -62,15 +62,14 @@ MacとWindowsのChromeは利用者申告で同じChromeプロファイルを使�
 
 ### ステップ3 JUDGEライフサイクル
 
-- 直接確認とWebhookのどちらで決済を確定した場合も、D1の `paid` をブラウザが確認したら同じJUDGEの `/run` を自動実行する。リロード復帰時も同じ条件を使う。
-- 判定、再試行、結果再表示、HISTORY保存・完了を接続し、実機Sandbox決済後に判定開始まで進むことを確認する。
+- JUDGEの自動開始、RESULT、HISTORYへの保存、再読み込み後の再表示を実機で確認済み。[ステップ3の検証結果](payment-step-3-and-4.md#ステップ3-judgeライフサイクル)
 
 ### ステップ4 障害復旧・Cron・テスト
 
-- Stripe Sessionの照合保留と期限切れ確定、判定・コメント処理の復旧、Cronによるクリーンアップを実装・検証する。
-- 決済確認とWebhookの競合・再送、キャンセルや期限切れとの競合を通しで確認し、二重決済・二重判定を防げることを検証する。
+- 未決済の期限切れ、Session ID欠落からの復旧、決済と失効の競合をテストWorkerとStripe Sandboxで確認済み。[ステップ4の検証結果](payment-step-3-and-4.md#ステップ4-障害復旧とcron)
 
 ### ステップ5 公開準備
 
 - 対象OS・ブラウザで表示と決済の結果を比べ、本番のウォレット表示設定を決める。採用候補で、両方表示・片方のみ表示・両方利用不可時の案内をまずSandboxで実機確認する。
 - 採用設定を使い、本番Stripe設定と公開HTTPSドメインでウォレットの表示・決済、署名付きWebhookの到達、旧 `POST /api/judge` の無効化を公開前に確認する。
+- 終了未確認画面と決済の照合保留画面に掲載する具体的な問い合わせ先を決める。支払い操作停止と期限切れ確定の違いを、利用者向け案内と運用手順に反映する。
