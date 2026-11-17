@@ -46,18 +46,17 @@ strings return `400` without calling Jev. Other methods on this path return `405
 with `Allow: POST`. Known frontend assets are served directly; unknown paths
 (including the former `/health`) return `404`.
 
-## Scope
+## Legacy API and shared judgment logic
 
 The Worker calls `https://api.typesafe.ai/v1/systemone` with standard `fetch`, Bearer
 authentication, model `jev-1.13.0`, the approved plaintext State, and the four
-fixed Questions in `src/questions.js`. Successful Jev fields are preserved,
+fixed Questions in `src/questions.js`. Legacy `POST /api/judge` preserves successful Jev fields,
 with an additional `explanation` object. Missing Jev key returns `500`; Jev upstream
 HTTP/network/JSON failures return `502`; a 30-second timeout returns `504`.
 Upstream error bodies, headers and exception details are not exposed or logged.
 
-Stage 2 connects the UI through the root `scripts/dev-server.mjs` local proxy.
-Phase 3 adds Responses API comment generation after Jev; score mapping remains in the frontend.
-See the [root README](../README.md) for the two-terminal startup procedure.
+The two-terminal local workflow uses the root `scripts/dev-server.mjs` proxy.
+See the [root README](../README.md) for startup instructions.
 
 `src/openai.js` uses `gpt-6-luna`, reasoning effort `low`, and strict Structured
 Outputs (`text.format`, `json_schema`) with `comment` and
@@ -66,7 +65,7 @@ The user-approved prompt is preserved in `src/openai-prompt.js`. Original inputs
 and confirmed Jev results are sent separately from these instructions.
 No tools are provided, and `store: false` is used.
 
-OpenAI failure (including missing key, 30-second timeout, refusal or invalid output)
+For legacy `POST /api/judge`, OpenAI failure (including missing key, 30-second timeout, refusal or invalid output)
 returns `explanation: { status: "unavailable" }` alongside unchanged Jev results
 with HTTP 200. Success returns `status: "completed"` and the structured comment.
 No OpenAI error details or credentials are exposed. The existing equal-weight
@@ -108,7 +107,9 @@ After D1 reports `paid`, the browser sends `/run` with
 offer an explicit retry with `expected_status: "retryable"`. The same status
 endpoint redelivers the saved result once comment generation ends. The browser
 calls `/complete` after saving to local HISTORY or after the user chooses to
-end without saving. Apply the D1 migrations before deploying the paid flow.
+end without saving. The paid flow runs Jev for up to 15 seconds and OpenAI
+for up to 10 seconds within a background deadline of about 27 seconds. Apply
+the D1 migrations before deploying the paid flow.
 
 ### Verify against Stripe Sandbox
 
@@ -154,6 +155,10 @@ end without saving. Apply the D1 migrations before deploying the paid flow.
 [Stripe webhook delivery checks](https://docs.stripe.com/webhooks)
 
 ## Payment recovery and cleanup
+
+The Worker keeps the existing JUDGE creation HMAC key and version on ordinary
+deployments. Key rotation requires a migration that preserves old-key lookup
+and creation idempotency during the switchover.
 
 After the 14-minute creation window, an explicit checkout retry can recover
 an unbound Stripe Session through the paginated Sessions list and a separate

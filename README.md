@@ -10,7 +10,7 @@ This project judges whether a vehicle modification preserves the original charac
 
 The idea is to consider the context: which car, which part, how the car is used, and why the owner wants to make the change. It is not an absolute rating of the part itself.
 
-**Phase 3 adds OpenAI-generated comments after Jev evaluation through a local Cloudflare Worker.** The screenshots below are from the earlier mock prototype, not current live assessments or recommendations about the products shown. Live result labels use the rounded percentage: 80–100 SUPER NORMAL, 60–79 BORDERLINE, and 0–59 NOT SUPER NORMAL, with the original green, orange, and red colors. The same labels appear in history without rewriting stored data.
+The Cloudflare Worker generates optional OpenAI comments after Jev evaluation. The screenshots below are from the earlier mock prototype, not current live assessments or recommendations about the products shown. Live result labels use the rounded percentage: 80–100 SUPER NORMAL, 60–79 BORDERLINE, and 0–59 NOT SUPER NORMAL, with the original green, orange, and red colors. The same labels appear in history without rewriting stored data.
 
 ![SUPER NORMAL mock result with a score of 87 percent](docs/screenshots/screenshot-judge-super-normal.png)
 
@@ -35,12 +35,14 @@ Judgments are not absolute answers. The final decision is yours.
 This README describes the current application; [the Worker README](worker/README.md)
 documents the current API, local development, and deployment procedures.
 
-Detailed specifications for upcoming changes live in `docs/specs/`:
+Detailed specifications live in `docs/specs/`:
 
 - [Payment & JUDGE Lifecycle — v0.1](docs/specs/payment-judge-lifecycle-v0.1.md):
   the implementation target for per-JUDGE payments, state management, recovery,
-  completion, and retention. Steps 2–4 have been implemented and verified on a
-  dedicated Cloudflare test Worker and D1 database connected to Stripe Sandbox.
+  completion, and retention. Steps 2–4 are implemented. Key payment, lifecycle,
+  and recovery flows were verified on a dedicated Cloudflare test Worker and
+  D1 database connected to Stripe Sandbox. The records distinguish live checks,
+  automated tests, and remaining measurements.
   The public application still uses the legacy API.
   [Step 2 payment verification](docs/verification/payment-step-2.md) ·
   [Steps 3–4 lifecycle and recovery verification](docs/verification/payment-step-3-and-4.md)
@@ -66,16 +68,15 @@ In another terminal, from the repository root:
 node scripts/dev-server.mjs
 ```
 
-Open [http://127.0.0.1:4173](http://127.0.0.1:4173). This dependency-free local server serves only an explicit list of UI files and proxies `/api/judge` to `http://127.0.0.1:8787`. The browser uses a relative API URL; no CORS changes are required. The Worker origin is configured only in `scripts/dev-server.mjs`. Do not serve the entire repository with a generic static server: it contains local secrets in `worker/.dev.vars`. Real judgments send inputs to TypeSafe AI and may incur API usage charges.
+Open [http://127.0.0.1:4173](http://127.0.0.1:4173). This dependency-free local server serves only an explicit list of UI files and proxies allowlisted routes, including `/api/judge` and the payment test APIs, to `http://127.0.0.1:8787`. The browser uses a relative API URL; no CORS changes are required. The Worker origin is configured only in `scripts/dev-server.mjs`. Do not serve the entire repository with a generic static server: it contains local secrets in `worker/.dev.vars`. Real judgments send inputs to TypeSafe AI and may incur API usage charges.
 
 ## Cloudflare Workers deployment
 
 A Cloudflare Worker lives in [`worker/`](worker/README.md), with its own development
-dependencies and Wrangler configuration. Phase 3.5 serves the existing frontend
-and `/api/judge` from one workers.dev origin using Workers Static Assets. Wrangler
+dependencies and Wrangler configuration. Workers Static Assets serves the frontend
+from the same origin as the API. Wrangler
 automatically copies five allowlisted frontend files into `worker/dist/assets/`;
-the repository and secrets are never public assets. Application code, models,
-prompts, score mapping and UI remain unchanged.
+the repository and secrets are never public assets.
 
 For a production-like local check, `npm --prefix worker run dev` alone now serves
 both the UI and API at `http://127.0.0.1:8787`. The existing two-terminal workflow
@@ -90,13 +91,13 @@ other methods/routes are unaffected. This does not change Cloudflare Access;
 per-location, eventually consistent counters are not a global billing cap.
 See the [Worker rate-limiting notes](worker/README.md#rate-limiting) for tests and limitations.
 
-## Live score mapping
+## Score mapping
 
-`judgeModification(input)` in `judge-api.mjs` sends the five required fields to `/api/judge`. `mapJevResult` reads `answers[id].score` for the four fixed question IDs and validates finite numbers in the range 0–3. The Worker preserves Jev's fields and adds a separate `explanation` object.
+In the legacy flow, `judgeModification(input)` in `judge-api.mjs` sends the five required fields to `/api/judge`. `mapJevResult` reads `answers[id].score` for the four fixed question IDs and validates finite numbers in the range 0–3. The Worker preserves Jev's fields and adds a separate `explanation` object.
 
 Each factor retains `rawScore` (0–3) separately from its rounded display `score` (0–100). The overall percentage is `Math.round(sum(rawScore) / 12 * 100)`, computed before rounding the factors. All four axes have equal weight; confidence does not affect the calculation. No mock fallback is used. Verdict labels are assigned from the rounded percentage in the UI, without changing scores. The same formula provides the confirmed percentage to OpenAI; OpenAI does not supply or modify any score.
 
-## Judgment comments
+## Legacy API judgment comments
 
 The Worker uses the Responses API with `gpt-6-luna`, `reasoning.effort: "low"`,
 and strict JSON Schema via `text.format`. The approved prompt in
@@ -111,9 +112,9 @@ incomplete output or malformed structured data produce only
 `explanation: { status: "unavailable" }`; successful Jev data still returns HTTP
 200 and renders normally. Raw OpenAI errors are never forwarded.
 
-Local `.dev.vars` must contain both `TYPESAFE_API_KEY` and `OPENAI_API_KEY`.
-The two sequential calls each have a 30-second timeout; the local proxy and
-browser allow 65 and 70 seconds respectively so an OpenAI timeout can return
+Set `TYPESAFE_API_KEY` in local `.dev.vars` for judgment and `OPENAI_API_KEY` for optional comments.
+For legacy `POST /api/judge`, each of the two sequential calls has a 30-second
+timeout. The local proxy and browser allow 65 and 70 seconds respectively so an OpenAI timeout can return
 the Jev result instead of causing an early browser timeout.
 
 Run automated checks from the repository root:
