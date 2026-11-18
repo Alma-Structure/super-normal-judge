@@ -47,8 +47,9 @@
 - 状態GETの開始間隔は決済確認前・判定開始後ともに約1.2秒（Waterfallの目盛りからの概算）。状態GET 29件はすべてHTTP 200で、対象のJUDGE API 33件にHTTP 429はなかった。`complete` は記録開始から約39秒の位置にあり、約70秒までの記録にその後の状態GETはなかった。
 - Node.js 24.22.3でフロントエンドとWorkerの自動テスト50件が通過。既定設定のWrangler dry-runと、旧APIのネイティブレート制限のローカルテストも通過した。有料ルートの実測は上記のSandbox記録を参照。
 - 通常のSandbox決済で、署名付きWebhookがブラウザの直接確認より先に到着し、D1の状態を `paid` に更新した。その後、D1でSandboxのPaymentIntent IDと最終状態 `completed` を確認した。
-- Chromeの2タブ作成確認で、両タブに同じ確認内容が表示された（利用者確認）。共有されたJUDGE IDは `00000000-0000-4000-8000-000000000009`。テスト用D1では対応する行が1件あり、SandboxのCheckout Session IDが紐付き、PaymentIntent IDなしの `canceled` だった。作成からキャンセル確定まで14秒。Stripe側で同じJUDGEに対応するSessionの総数は未照会。
+- Chromeの2タブ作成確認で、両タブに同じ確認内容が表示された（利用者確認）。共有されたJUDGE IDは `00000000-0000-4000-8000-000000000009`。テスト用D1では対応する行が1件あり、SandboxのCheckout Session IDが紐付き、PaymentIntent IDなしの `canceled` だった。作成からキャンセル確定まで14秒。Stripe SandboxでJUDGE作成の5分前から追加照合時点までのCheckout Sessionsを全ページ確認した。対応するSessionは1件で、D1のSession IDと一致した。
 - 署名付きWebhookが先に到着するケースで、Webhookによる反映を一時的に保留した。直接確認がD1を `paid` に更新し、判定は1回だけ開始した。再配信はHTTP 200で受理され、`paid_at` は変わらなかった。最終状態は `completed` だった。
+- 直接確認がWebhookの到着より先になるケースでも、直接確認がD1を `paid` に更新した。その後の署名付きWebhookの配信を確認し、D1のPaymentIntent ID、最終状態 `completed`、`paid_at` が変わらないことを確認した。
 
 ### 決済後のスクロール
 
