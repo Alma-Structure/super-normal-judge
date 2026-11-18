@@ -15,12 +15,14 @@
 | macOS / Safari | 表示・決済成功（追加検証） | 表示・決済成功。ブラウザでGoogleに未ログインの状態から、ウォレット内でログインして完了 |
 | macOS / Chrome | `always` で表示・決済成功 | 支払いハンドラの許可後、`always` で表示・決済成功 |
 | Windows / Chrome | `always` で表示・決済成功 | `always` で表示・決済成功。`auto` へ変更すると表示されなかった |
-| Windows / Edge | 未検証 | 未検証 |
+| Windows / Edge | 表示・決済成功（追加検証） | 表示・決済成功（追加検証） |
 | Android / Chrome | 対象外 | 未検証 |
 
 追加検証の3件は11月17日（日本時間）にD1でSandboxのPaymentIntent ID付きの `paid` を確認した。内訳はiPhone / ChromeのGoogle PayとApple Pay、iPhone / SafariのGoogle Pay。
 
 macOS / SafariのApple Payは11月18日（時刻省略）（日本時間）に決済が確定し、照合時点のD1の状態は `completed` だった。
+
+Windows / Edgeでは11月18日（日本時間）にApple PayとGoogle Payの決済が確定した。両件ともD1にSandboxのPaymentIntent IDが記録され、照合時点の状態は `completed` だった。
 
 MacとWindowsのChromeは利用者申告で同じChromeプロファイルを使用した。Mac版Chromeでは支払いハンドラが許可されていなかった。利用者が許可に変更した後、Sandbox決済が成功し、11月17日 （時刻省略）（日本時間）にD1の `paid` を確認した。各ウォレットの成功記録から、同一画面での両ボタン表示までは確認できない。
 
