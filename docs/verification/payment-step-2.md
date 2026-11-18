@@ -18,7 +18,7 @@
 | Windows / Edge | 表示・決済成功（追加検証） | 表示・決済成功（追加検証） |
 | Android / Chrome | 対象外 | 未検証 |
 
-追加検証の3件は11月17日（日本時間）にD1でSandboxのPaymentIntent ID付きの `paid` を確認した。内訳はiPhone / ChromeのGoogle PayとApple Pay、iPhone / SafariのGoogle Pay。
+iPhoneでの追加検証3件は11月17日（日本時間）にD1でSandboxのPaymentIntent ID付きの `paid` を確認した。内訳はiPhone / ChromeのGoogle PayとApple Pay、iPhone / SafariのGoogle Pay。
 
 macOS / SafariのApple Payは11月18日（時刻省略）（日本時間）に決済が確定し、照合時点のD1の状態は `completed` だった。
 
