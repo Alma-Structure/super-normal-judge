@@ -94,7 +94,9 @@ OpenAI Platformの組織設定で `Share inputs and outputs with OpenAI` が `Di
 
 ## 本番接続と公開順
 
-ローカル実装では `PAYMENT_MODE=live` を明示すると有料APIとCronを本番モードで動かせる。Stripeキー、署名済みWebhookイベント、Checkout Session、D1の記録のモードを照合し、指定したStripeアカウントに限定する。Sandboxと本番では専用D1と署名鍵を使用する。新規購入停止は `PAYMENT_PURCHASES_PAUSED="true"` で設定し、作成済みJUDGEの再開・処理は継続する。モード混在の拒否、Cronの照合、新規作成の停止と作成済みの復旧をローカルの自動テストで確認した。購入停止のSandbox実環境確認とStripe liveでの確認は残っている。
+ローカル実装では `PAYMENT_MODE=live` を明示すると有料APIとCronを本番モードで動かせる。Stripeキー、署名済みWebhookイベント、Checkout Session、D1の記録のモードを照合し、指定したStripeアカウントに限定する。Sandboxと本番では専用D1と署名鍵を使用する。新規購入停止は `PAYMENT_PURCHASES_PAUSED="true"` で設定し、作成済みJUDGEの再開・処理は継続する。モード混在の拒否、Cronの照合、新規作成の停止と作成済みの復旧をローカルの自動テストで確認した。Stripe liveでの確認は残っている。
+
+Sandboxでは実装コミット `e424037` をデプロイし、停止前に未決済JUDGEを作成した。停止中のWorkerバージョン `00000000-0000-4000-8000-00000000000a` では、新規作成が HTTP 503 (`purchases_paused`) になり、作成済みの同一JUDGEは決済画面を再開し、未決済の確認とキャンセルができた。停止解除後のバージョン `00000000-0000-4000-8000-00000000000b` では、停止中に拒否された作成要求の再送が HTTP 200 で成功した。検証用JUDGEは2件とも未決済のままキャンセルし、新規購入を受け付ける状態に戻した。
 
 1. **設定変更の承認対象**は公開HTTPSホストとCloudflareアカウント、対象Worker・専用本番D1、現行URLの扱い、Stripe liveアカウント、Webhook送信先。Stripeは対象ホストをPayment method domainsに登録し、両ウォレットを個別に確認する。StripeのアカウントID、APIバージョン、live publishable keyとlive secret keyの対応を確認する。
 2. 本番デプロイ前に対象指定でdry-runし、Worker名とD1名・UUID、`JUDGES_DB`、各レート制限、HTTPSルート、15分間隔のCron、アセットを確認する。承認後に対象D1に `0001`・`0002` を順に適用し、保留なしを確認する。Stripeキー、Webhook署名鍵、JUDGE作成用HMAC鍵、Jev/OpenAIキーはWorker Secretsに入れる。SandboxとはWorker、D1、Stripe鍵と署名鍵を分ける。
