@@ -6,6 +6,10 @@ const output = new URL('worker/dist/assets/', root);
 const legalPages = ['privacy.html', 'commercial-disclosure.html', 'terms.html'];
 const files = ['index.html', ...legalPages, 'app.js', 'judge-api.mjs', 'styles.css', 'assets/super-normal.svg'];
 const legalDirectory = process.env.SNJ_LEGAL_DIR;
+const sandboxHost = process.env.SNJ_SANDBOX_HOST;
+if (sandboxHost && !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(sandboxHost)) {
+  throw new Error('SNJ_SANDBOX_HOST must be a hostname without a scheme, port, or path');
+}
 const sources = files.map(file => [
   file,
   legalDirectory && legalPages.includes(file) ? join(legalDirectory, file) : new URL(file, root)
@@ -32,6 +36,7 @@ await mkdir(new URL('assets/', output), { recursive: true });
 for (const [file, source] of sources) {
   await copyFile(source, new URL(file, output));
 }
-await writeFile(new URL('_headers', output),
-  'https://sandbox-worker.example.com/*\n  X-Robots-Tag: noindex, nofollow\n');
+if (sandboxHost) {
+  await writeFile(new URL('_headers', output), `https://${sandboxHost}/*\n  X-Robots-Tag: noindex, nofollow\n`);
+}
 console.log(`Prepared ${files.length} public frontend files in worker/dist/assets.`);

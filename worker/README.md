@@ -120,8 +120,11 @@ the D1 migrations before deploying the paid flow.
 
    ```sh
    npx wrangler d1 migrations apply JUDGES_DB --remote --config wrangler.payment-test.local.jsonc
-   npx wrangler deploy --config wrangler.payment-test.local.jsonc --keep-vars
    ```
+
+   For a service deployment, use the private deployment checkout's
+   `deploy-sandbox.sh /path/to/app-checkout`. It supplies the legal pages and
+   Sandbox host and stages the Sandbox Wrangler config under `worker/`.
 
 2. In the same Stripe Sandbox as the test keys, register the exact HTTPS
    hostname under **Payment method domains**. Check Apple Pay and Google Pay
@@ -260,8 +263,10 @@ that directory. With no variable the checkout serves a development placeholder.
 Set the variable to the approved source for a service deployment and verify
 the public policy URL and contact information after publishing.
 
-The build generates a Cloudflare Static Assets `_headers` rule limited to
-`sandbox-worker.example.com`. It sends
+With `SNJ_SANDBOX_HOST` set to a hostname such as `judge-sandbox.example.com`,
+the build generates a Cloudflare Static Assets `_headers` rule limited to that
+host. The private deployment checkout supplies the actual Sandbox hostname.
+Leave the variable unset for the production build. The rule sends
 `X-Robots-Tag: noindex, nofollow` on Sandbox static pages including `/privacy`.
 The rule controls search indexing and link following, while the URLs remain
 accessible to visitors.

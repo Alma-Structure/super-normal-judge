@@ -11,15 +11,14 @@ test('deployment assets contain only the allowlisted files and accept separate l
   const build = fileURLToPath(new URL('scripts/build-assets.mjs', root));
   const env = { ...process.env };
   delete env.SNJ_LEGAL_DIR;
+  delete env.SNJ_SANDBOX_HOST;
   execFileSync(process.execPath, [build], { env });
   const output = new URL('worker/dist/assets/', root);
   const expected = ['app.js', 'assets/super-normal.svg', 'commercial-disclosure.html', 'index.html', 'judge-api.mjs', 'privacy.html', 'styles.css', 'terms.html'];
   const entries = await readdir(output, { recursive: true, withFileTypes: true });
   const files = entries.filter(entry => entry.isFile()).map(entry =>
     relative(fileURLToPath(output), join(entry.parentPath, entry.name)).replaceAll('\\', '/'));
-  assert.deepEqual(files.sort(), ['_headers', ...expected]);
-  assert.equal(await readFile(new URL('_headers', output), 'utf8'),
-    'https://sandbox-worker.example.com/*\n  X-Robots-Tag: noindex, nofollow\n');
+  assert.deepEqual(files.sort(), expected);
   for (const file of expected) {
     assert.deepEqual(await readFile(new URL(file, output)), await readFile(new URL(file, root)));
   }
@@ -32,12 +31,17 @@ test('deployment assets contain only the allowlisted files and accept separate l
   const terms = '<!doctype html><title>Deployment terms</title>';
   await writeFile(join(legalDirectory, 'terms.html'), terms);
   await writeFile(join(legalDirectory, 'operator-notes.txt'), 'Private operator notes');
-  execFileSync(process.execPath, [build], { env: { ...env, SNJ_LEGAL_DIR: legalDirectory } });
+  execFileSync(process.execPath, [build], {
+    env: { ...env, SNJ_LEGAL_DIR: legalDirectory, SNJ_SANDBOX_HOST: 'judge-sandbox.example.com' }
+  });
+  assert.equal(await readFile(new URL('_headers', output), 'utf8'),
+    'https://judge-sandbox.example.com/*\n  X-Robots-Tag: noindex, nofollow\n');
   assert.equal(await readFile(new URL('privacy.html', output), 'utf8'), policy);
   assert.equal(await readFile(new URL('commercial-disclosure.html', output), 'utf8'), disclosure);
   assert.equal(await readFile(new URL('terms.html', output), 'utf8'), terms);
   await assert.rejects(readFile(new URL('operator-notes.txt', output)), { code: 'ENOENT' });
   execFileSync(process.execPath, [build], { env });
+  await assert.rejects(readFile(new URL('_headers', output)), { code: 'ENOENT' });
   const config = JSON.parse(await readFile(new URL('worker/wrangler.jsonc', root), 'utf8'));
   assert.equal(config.assets.directory, './dist/assets');
   assert.deepEqual(config.assets.run_worker_first, ['/api/*']);
