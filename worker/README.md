@@ -273,6 +273,12 @@ accessible to visitors.
 
 ## Direct deployment to workers.dev
 
+This procedure deploys the legacy free Worker using the default Wrangler
+configuration. For paid Sandbox deployment, use the private deployment
+checkout's `deploy-sandbox.sh` described in the Sandbox instructions above.
+For the paid production rollout, follow the
+[production preparation checklist](../docs/verification/payment-step-5.md#本番接続と公開順).
+
 From this directory, authenticate and verify the account before deploying:
 
 ```sh

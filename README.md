@@ -76,15 +76,16 @@ Open [http://127.0.0.1:4173](http://127.0.0.1:4173). This dependency-free local 
 
 A Cloudflare Worker lives in [`worker/`](worker/README.md), with its own development
 dependencies and Wrangler configuration. Workers Static Assets serves the frontend
-from the same origin as the API. Wrangler
-automatically copies five allowlisted frontend files into `worker/dist/assets/`;
-the repository and secrets are never public assets.
+from the same origin as the API. Wrangler copies allowlisted frontend files
+into `worker/dist/assets/`; the repository and secrets are never public assets.
 
 For a production-like local check, `npm --prefix worker run dev` alone now serves
 both the UI and API at `http://127.0.0.1:8787`. The existing two-terminal workflow
-above is still supported. See the [Worker deployment instructions](worker/README.md#direct-deployment-to-workersdev)
-for authentication, Secrets and direct Wrangler deployment. No remote Git
-repository, custom domain or automatic deployment is configured.
+above is still supported. The default Wrangler configuration runs the legacy
+free flow. For the paid flow, use the [Stripe Sandbox instructions](worker/README.md#verify-against-stripe-sandbox)
+and see the [production preparation checklist](docs/verification/payment-step-5.md#本番接続と公開順).
+The [direct deployment commands](worker/README.md#direct-deployment-to-workersdev)
+apply to the legacy configuration.
 
 Valid `POST /api/judge` requests are limited by Cloudflare's Workers Rate Limiting
 binding to five attempts per 60 seconds per client IP (`CF-Connecting-IP`). A 429
@@ -146,7 +147,12 @@ comments or input assessments.
 
 There are no accounts, logins, server-side history databases, or cloud
 synchronization. History is specific to the browser and site origin; clearing
-browser storage removes it.
+browser storage removes it. The paid Sandbox flow separately stores JUDGE
+inputs, results and optional comments temporarily in D1 for processing,
+retry and recovery. It removes that content when completion, cancellation
+or expiration is confirmed and retains minimal transaction and processing
+records for two years. See the [lifecycle specification](docs/specs/payment-judge-lifecycle-v0.1.md)
+for retention and cleanup rules.
 
 The UI sends the five input fields through the Worker to TypeSafe AI for evaluation. The Worker then sends those original inputs and Jev results to OpenAI for comments. Both services may incur API usage charges. Product pages are not fetched. API keys stay in the Worker environment and are never sent to the browser. Sharing is an explicit action; the card includes vehicle, part, verdict and percentage, but no OpenAI comment or input assessment.
 
