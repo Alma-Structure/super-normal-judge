@@ -423,10 +423,16 @@ async function finishJudge(record, status, result) {
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
+const supportLink = '<a href="privacy.html#contact" target="_blank" rel="noopener">お問い合わせ窓口（新しいタブ）</a>';
+
+function supportPrompt(record) {
+  return `${record.judge_id ? 'JUDGE IDを添えて、' : ''}${supportLink}へご連絡ください。`;
+}
+
 function renderUnconfirmed(record, message = 'JUDGEの終了状態を確認できません。') {
-  renderPaymentNotice(record, message);
+  renderPaymentNotice(record, message, false, false, true);
   app.querySelector('section').insertAdjacentHTML('beforeend', `
-    <p>JUDGE IDを添えて運営者にお問い合わせください。終了済みとの案内を受けた場合は、このJUDGEを閉じられます。</p>
+    <p>運営者から終了済みとの案内を受けた場合は、このJUDGEを閉じられます。</p>
     <button class="secondary" id="check-judge">状態を再確認</button>
     <button class="secondary" id="close-judge">確認済みのJUDGEを閉じる</button>`);
   document.querySelector('#check-judge').addEventListener('click', event => {
@@ -554,10 +560,11 @@ async function renderPaidResult(record, result) {
   await complete();
 }
 
-function renderPaymentNotice(record, message, retry = false, watch = false) {
+function renderPaymentNotice(record, message, retry = false, watch = false, showSupport = false) {
   app.innerHTML = `<section class="screen"><h1>JUDGEの状況</h1>
     <p role="status">${escapeHtml(message)}</p>
     ${record.judge_id ? `<p>JUDGE ID <code>${escapeHtml(record.judge_id)}</code></p>` : ''}
+    ${showSupport ? `<p>${supportPrompt(record)}</p>` : ''}
     ${retry ? '<button class="secondary" id="resume-payment">JUDGEの状態を再確認</button>' : ''}
   </section>`;
   const resume = document.querySelector('#resume-payment');
@@ -565,7 +572,7 @@ function renderPaymentNotice(record, message, retry = false, watch = false) {
   resume?.addEventListener('click', () => {
     clearTimeout(timer);
     resume.disabled = true;
-    startPayment().catch(error => renderPaymentNotice(record, error.message, true, watch));
+    startPayment().catch(error => renderPaymentNotice(record, error.message, true, watch, showSupport));
   });
   if (watch && resume && record.judge_id) {
     const check = async () => {
@@ -596,7 +603,7 @@ async function renderPayment(record, data) {
   if (!data.checkout) {
     const expiration = data.payment_state === 'expiration_pending';
     renderPaymentNotice(record, expiration ? '支払い操作の期限を過ぎました。支払い状況の確定をお待ちください。' :
-      '決済の準備を復旧できませんでした。再決済せず、JUDGE IDを添えてお問い合わせください。', true, true);
+      '決済の照合が保留されています。再決済せず、このJUDGEの状態を再確認してください。', true, true, !expiration);
     return;
   }
 
@@ -619,7 +626,7 @@ async function renderPayment(record, data) {
     </dl>
     <p>JUDGEの作成から30分で支払い操作を停止します。支払い前にキャンセルでき、入力を修正する場合もキャンセル後に入力画面へ戻れます。</p>
     <h2>キャンセル・返金</h2>
-    <p>支払い確定後は、判定結果の保存前も含め、利用者都合によるキャンセル・返金はお受けしていません。サービス側の事情で判定を提供できない場合は、<a href="privacy.html#contact" target="_blank" rel="noopener">お問い合わせ窓口（新しいタブ）</a>へご連絡ください。</p>
+    <p>支払い確定後は、判定結果の保存前も含め、利用者都合によるキャンセル・返金はお受けしていません。サービス側の事情で判定を提供できない場合は、${supportLink}へご連絡ください。</p>
     <p>
       <a href="terms.html" target="_blank" rel="noopener">利用規約（新しいタブ）</a><br>
       <a href="privacy.html" target="_blank" rel="noopener">プライバシーポリシー（新しいタブ）</a><br>
@@ -631,12 +638,14 @@ async function renderPayment(record, data) {
     <button class="secondary" id="cancel-payment">キャンセル</button>
     <button class="secondary" id="verify-payment" hidden>支払い状況を確認</button>
     <p>JUDGE ID <code>${escapeHtml(record.judge_id)}</code></p>
+    <p id="payment-support" hidden>状態を確認できない場合は、${supportPrompt(record)}</p>
   </section>`;
   const container = document.querySelector('#express-checkout');
   const message = document.querySelector('#payment-message');
   const walletFeedback = document.querySelector('#wallet-feedback');
   const cancel = document.querySelector('#cancel-payment');
   const verify = document.querySelector('#verify-payment');
+  const paymentSupport = document.querySelector('#payment-support');
   const bodyStyle = document.body.style;
   const overflow = bodyStyle.getPropertyValue('overflow');
   const overflowPriority = bodyStyle.getPropertyPriority('overflow');
@@ -711,6 +720,7 @@ async function renderPayment(record, data) {
       if (!finished) {
         message.textContent = error.message;
         verify.hidden = false;
+        paymentSupport.hidden = false;
       } else {
         renderPaymentNotice(record, error.message, true);
       }
@@ -727,6 +737,7 @@ async function renderPayment(record, data) {
         await finish(next);
       } else if (next.payment_confirmation === 'unpaid') {
         verify.hidden = true;
+        paymentSupport.hidden = true;
         container.hidden = false;
         message.textContent = '未決済を確認しました。支払いまたはキャンセルを選択できます。';
         setBusy(false);
@@ -737,6 +748,7 @@ async function renderPayment(record, data) {
       if (!finished && busy) {
         message.textContent = '支払い状況が未確定です。再決済せず、支払い状況を確認してください。';
         verify.hidden = false;
+        paymentSupport.hidden = false;
       }
       verify.disabled = false;
     }

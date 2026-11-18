@@ -283,9 +283,9 @@ test('wallet confirmation keeps checkout mounted until Stripe finishes and cance
       bodyStyle.set('overflow', 'hidden');
     }
   };
-  const controls = Object.fromEntries(['express-checkout', 'payment-message', 'wallet-feedback', 'cancel-payment', 'verify-payment']
+  const controls = Object.fromEntries(['express-checkout', 'payment-message', 'wallet-feedback', 'cancel-payment', 'verify-payment', 'payment-support']
     .map(id => ['#' + id, {
-      hidden: ['verify-payment', 'wallet-feedback'].includes(id), disabled: false,
+      hidden: ['verify-payment', 'wallet-feedback', 'payment-support'].includes(id), disabled: false,
       addEventListener(name, handler) { events.set(id + ':' + name, handler); }
     }]));
   const { querySelector } = context.document;
@@ -377,6 +377,7 @@ test('wallet confirmation keeps checkout mounted until Stripe finishes and cance
     assert.match(controls['#wallet-feedback'].textContent, /confirmation_interrupted/);
     assert.equal(cancel.disabled, true);
     assert.equal(verify.hidden, false);
+    assert.equal(controls['#payment-support'].hidden, false);
     events.get('cancel')?.();
     assert.equal(cancel.disabled, true);
     await events.get('verify-payment:click')();
@@ -384,6 +385,7 @@ test('wallet confirmation keeps checkout mounted until Stripe finishes and cance
     await events.get('verify-payment:click')();
     assert.equal(cancel.disabled, false);
     assert.equal(verify.hidden, true);
+    assert.equal(controls['#payment-support'].hidden, true);
     bodyStyle.set('overflow', 'hidden');
     const pendingConfirmation = events.get('confirm')(wallet);
     await poll();
