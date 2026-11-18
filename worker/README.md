@@ -129,8 +129,9 @@ the D1 migrations before deploying the paid flow.
    at `https://<test-host>/api/stripe/webhook`. If Cloudflare Access blocks the
    request, limit any exception to that webhook path and verify that other
    protected paths remain protected.
-3. On the device, record which buttons appear before paying. Complete the
-   100 JPY Sandbox payment, record the JUDGE ID, and check that its D1 row is
+3. On the device, record which buttons appear before paying. Confirm that the
+   available wallet buttons are disabled until the terms checkbox is checked.
+   Complete the 100 JPY Sandbox payment, record the JUDGE ID, and check that its D1 row is
    `paid` with a PaymentIntent ID. In Stripe Workbench, check the matching
    event's delivery to the test endpoint for HTTP 200. To verify Webhook-only
    recovery, block the browser request to `/api/judges/:id/payment/verify`
@@ -138,6 +139,7 @@ the D1 migrations before deploying the paid flow.
    signed delivery and D1 transition for the same JUDGE. In both cases,
    confirm that the browser sends `/run` for the same JUDGE ID automatically.
    Check RESULT, one HISTORY entry, and the final D1 `completed` record.
+   Confirm that the same JUDGE ID can be copied from RESULT opened through HISTORY.
 4. For a missing wallet button, compare with the Stripe Express Checkout demo
    in the same browser profile, and check the individual wallet status on the
    test domain. Reload the checkout to reinitialize the Element. If the wallet

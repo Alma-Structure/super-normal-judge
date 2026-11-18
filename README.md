@@ -39,13 +39,15 @@ Detailed specifications live in `docs/specs/`:
 
 - [Payment & JUDGE Lifecycle — v0.1](docs/specs/payment-judge-lifecycle-v0.1.md):
   the implementation target for per-JUDGE payments, state management, recovery,
-  completion, and retention. Steps 2–4 are implemented. Key payment, lifecycle,
-  and recovery flows were verified on a dedicated Cloudflare test Worker and
-  D1 database connected to Stripe Sandbox. The records distinguish live checks,
-  automated tests, and remaining measurements.
+  completion, and retention. Steps 2–4 are implemented, and the Step 5 checkout
+  UI, legal pages, and support links have been deployed to Sandbox. The
+  verification records cover payments, recovery, two-tab creation, and both
+  payment confirmation paths. Device coverage and production readiness are
+  tracked in Step 5.
   The public application still uses the legacy API.
   [Step 2 payment verification](docs/verification/payment-step-2.md) ·
-  [Steps 3–4 lifecycle and recovery verification](docs/verification/payment-step-3-and-4.md)
+  [Steps 3–4 lifecycle and recovery verification](docs/verification/payment-step-3-and-4.md) ·
+  [Step 5 release preparation](docs/verification/payment-step-5.md)
 
 Keep the detailed requirements in the linked specification rather than copying
 them into this README. Its version identifies the specification, not deployment

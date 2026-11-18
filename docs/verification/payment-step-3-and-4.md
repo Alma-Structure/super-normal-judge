@@ -32,8 +32,8 @@ CloudflareのテストWorker `example-sandbox-db`、専用のテスト用D1、St
 - 実機でウォレット承認後に失効処理を再開した。Stripeは失効要求をHTTP 400で拒否し、再照会で `complete` / `paid` を返した。D1で同じJUDGE・同じSessionがPaymentIntent付きの `paid` に進み、その後 `completed` になった。
 - 検証後、テストWorkerを通常版 `00000000-0000-4000-8000-000000000004` に戻し、一時検証ルートが外れたことを確認した。
 
-## 公開前に残っている実測
+## ステップ5で実施した計測
 
-通常の有料フローで、状態取得が約1秒間隔で行われ、処理終了後にポーリングが止まることを実測する。あわせて、通常の操作でレート制限に達しないことを確認する。測定条件は[確定仕様のレート制限とタイミング](../specs/payment-judge-lifecycle-v0.1.md#rate-limits)を参照。
+通常の有料フローで、状態取得は約1.2秒間隔で行われ、処理終了後に停止した。対象のJUDGE API 33件にHTTP 429はなかった。測定条件は[確定仕様のレート制限とタイミング](../specs/payment-judge-lifecycle-v0.1.md#rate-limits)を参照。
 
 [ステップ5の測定手順と結果](payment-step-5.md#通常の有料フローの計測)
