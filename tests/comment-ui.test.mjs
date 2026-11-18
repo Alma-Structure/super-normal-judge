@@ -275,17 +275,18 @@ test('wallet confirmation keeps checkout mounted until Stripe finishes and cance
   const events = new Map();
   const bodyStyle = new Map();
   let destroyCount = 0;
+  let mountCount = 0;
   const element = {
     on: (name, handler) => events.set(name, handler),
-    mount() {},
+    mount() { mountCount++; },
     destroy() {
       destroyCount++;
       bodyStyle.set('overflow', 'hidden');
     }
   };
-  const controls = Object.fromEntries(['express-checkout', 'payment-message', 'wallet-feedback', 'cancel-payment', 'verify-payment', 'payment-support']
+  const controls = Object.fromEntries(['express-checkout', 'checkout-consent', 'payment-message', 'wallet-feedback', 'cancel-payment', 'verify-payment', 'payment-support']
     .map(id => ['#' + id, {
-      hidden: ['verify-payment', 'wallet-feedback', 'payment-support'].includes(id), disabled: false,
+      hidden: ['verify-payment', 'wallet-feedback', 'payment-support'].includes(id), disabled: false, checked: false,
       addEventListener(name, handler) { events.set(id + ':' + name, handler); }
     }]));
   const { querySelector } = context.document;
@@ -356,6 +357,27 @@ test('wallet confirmation keeps checkout mounted until Stripe finishes and cance
     assert.match(app.innerHTML, /結果の保存から24時間以内/);
     assert.match(app.innerHTML, /支払い確定後は、判定結果の保存前も含め、利用者都合によるキャンセル・返金はお受けしていません。[\s\S]*privacy\.html#contact[\s\S]*id="express-checkout"/);
     assert.match(app.innerHTML, /車両A[\s\S]*通勤[\s\S]*部品B[\s\S]*&lt;script&gt;確認する入力&lt;\/script&gt;[\s\S]*整備[\s\S]*id="express-checkout"/);
+    const consent = controls['#checkout-consent'];
+    const checkout = controls['#express-checkout'];
+    const changeConsent = events.get('checkout-consent:change');
+    assert.match(app.innerHTML, /id="checkout-consent" type="checkbox" aria-describedby="checkout-consent-hint"> 利用規約に同意する/);
+    assert.equal(checkout.hidden, false);
+    assert.equal(checkout.inert, true);
+    assert.match(app.innerHTML, /id="checkout-consent-hint">利用規約に同意すると、支払いボタンを使えます。/);
+    assert.equal(mountCount, 1);
+    let blocked = false;
+    await events.get('confirm')({ expressPaymentType: 'apple_pay', paymentFailed() { blocked = true; } });
+    assert.equal(blocked, true);
+    assert.equal(confirmCount, 0);
+    consent.checked = true;
+    changeConsent();
+    assert.equal(checkout.inert, false);
+    consent.checked = false;
+    changeConsent();
+    assert.equal(checkout.inert, true);
+    consent.checked = true;
+    changeConsent();
+    assert.equal(mountCount, 1);
     const status = controls['#payment-message'];
     const ready = events.get('ready');
     ready({ availablePaymentMethods: undefined });
@@ -380,6 +402,7 @@ test('wallet confirmation keeps checkout mounted until Stripe finishes and cance
     await events.get('confirm')(wallet);
     assert.match(controls['#wallet-feedback'].textContent, /confirmation_interrupted/);
     assert.equal(cancel.disabled, true);
+    assert.equal(consent.disabled, true);
     assert.equal(verify.hidden, false);
     assert.equal(controls['#payment-support'].hidden, false);
     events.get('cancel')?.();
@@ -388,6 +411,7 @@ test('wallet confirmation keeps checkout mounted until Stripe finishes and cance
     assert.equal(cancel.disabled, true);
     await events.get('verify-payment:click')();
     assert.equal(cancel.disabled, false);
+    assert.equal(consent.disabled, false);
     assert.deepEqual(scrolls, [[0, 'instant']]);
     assert.equal(verify.hidden, true);
     assert.equal(controls['#payment-support'].hidden, true);

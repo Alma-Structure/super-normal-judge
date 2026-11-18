@@ -634,16 +634,19 @@ async function renderPayment(record, data) {
       <a href="privacy.html" target="_blank" rel="noopener">プライバシーポリシー（新しいタブ）</a><br>
       <a href="commercial-disclosure.html" target="_blank" rel="noopener">特定商取引法に基づく表記（新しいタブ）</a>
     </p>
-    <div id="express-checkout"></div>
+    <label class="checkout-consent"><input id="checkout-consent" type="checkbox" aria-describedby="checkout-consent-hint"> 利用規約に同意する</label>
+    <div id="express-checkout" inert></div>
+    <p class="form-note" id="checkout-consent-hint">利用規約に同意すると、支払いボタンを使えます。</p>
     <p id="payment-message" role="status">決済方法を確認しています…</p>
     <p id="wallet-feedback" role="status" hidden></p>
-    <button class="secondary" id="cancel-payment">キャンセル</button>
+    <button class="secondary" id="cancel-payment" type="button">キャンセル</button>
     <button class="secondary" id="verify-payment" hidden>支払い状況を確認</button>
     <p>JUDGE ID <code>${escapeHtml(record.judge_id)}</code></p>
     <p id="payment-support" hidden>状態を確認できない場合は、${supportPrompt(record)}</p>
   </section>`;
   focusPageStart();
   const container = document.querySelector('#express-checkout');
+  const consent = document.querySelector('#checkout-consent');
   const message = document.querySelector('#payment-message');
   const walletFeedback = document.querySelector('#wallet-feedback');
   const cancel = document.querySelector('#cancel-payment');
@@ -711,7 +714,14 @@ async function renderPayment(record, data) {
   const setBusy = value => {
     busy = value;
     cancel.disabled = value;
+    consent.disabled = value;
   };
+  const syncConsent = () => {
+    if (finished || busy) return;
+    container.inert = !consent.checked;
+  };
+  consent.addEventListener('change', syncConsent);
+  syncConsent();
 
   cancel.addEventListener('click', async () => {
     if (busy || finished) return;
@@ -744,6 +754,7 @@ async function renderPayment(record, data) {
         container.hidden = false;
         message.textContent = '未決済を確認しました。支払いまたはキャンセルを選択できます。';
         setBusy(false);
+        syncConsent();
       }
     } catch {
       // Keep the same JUDGE locked until Stripe confirms the outcome.
@@ -792,7 +803,7 @@ async function renderPayment(record, data) {
       walletFeedback.hidden = false;
     });
     element.on('confirm', async event => {
-      if (finished || busy || !['apple_pay', 'google_pay'].includes(event.expressPaymentType)) {
+      if (finished || busy || !consent.checked || !['apple_pay', 'google_pay'].includes(event.expressPaymentType)) {
         event.paymentFailed({ reason: 'fail' });
         return;
       }

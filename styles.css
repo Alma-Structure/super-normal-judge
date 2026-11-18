@@ -65,6 +65,11 @@ button:disabled { opacity: .45; cursor: wait; }
 .checkout-input { margin: 0 0 24px; }
 .checkout-input dt { border-top: 1px solid var(--line); padding-top: 8px; font-size: 13px; font-weight: 700; }
 .checkout-input dd { margin: 0 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.checkout-consent { display: flex; align-items: center; gap: 8px; margin-bottom: 16px; width: fit-content; cursor: pointer; }
+.checkout-consent input { width: 16px; height: 16px; margin: 0; accent-color: #151515; }
+.checkout #express-checkout[inert] { opacity: .45; filter: grayscale(1); pointer-events: none; }
+.checkout #checkout-consent-hint { margin: 8px 0 12px; }
+.checkout #payment-message:empty { display: none; }
 .checkout button + p { margin-top: 16px; overflow-wrap: anywhere; }
 
 .policy { max-width: 760px; line-height: 1.8; overflow-wrap: anywhere; }
