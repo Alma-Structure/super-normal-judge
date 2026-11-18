@@ -56,21 +56,33 @@ input:focus, textarea:focus { border-color: #111; box-shadow: 0 1px #111; }
 .form-error { color: #a42626; }
 button:disabled { opacity: .45; cursor: wait; }
 
-.checkout { max-width: 680px; line-height: 1.75; }
+.checkout { line-height: 1.75; }
 .checkout .checkout-price { margin-bottom: 20px; }
 .checkout-price strong { font-size: 32px; }
 .checkout-conditions { margin: 0 0 28px; padding-inline-start: 1.4em; }
 .checkout-conditions li + li { margin-top: 8px; }
 .checkout h2 { margin-bottom: 8px; font-size: 18px; }
-.checkout-input { margin: 0 0 24px; }
+.checkout-input { margin: 12px 0 28px; padding: 8px 16px 12px; background: #efefeb; }
 .checkout-input dt { border-top: 1px solid var(--line); padding-top: 8px; font-size: 13px; font-weight: 700; }
+.checkout-input dt:first-child { border-top: 0; }
 .checkout-input dd { margin: 0 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.checkout-legal { flex-direction: column; align-items: flex-start; gap: 4px; margin: 28px 0 20px; font-size: 13px; }
+.new-tab-mark { margin-inline-start: .3em; display: inline-block; text-decoration: none; }
 .checkout-consent { display: flex; align-items: center; gap: 8px; margin-bottom: 16px; width: fit-content; cursor: pointer; }
 .checkout-consent input { width: 16px; height: 16px; margin: 0; accent-color: #151515; }
 .checkout #express-checkout[inert] { opacity: .45; filter: grayscale(1); pointer-events: none; }
 .checkout #checkout-consent-hint { margin: 8px 0 12px; }
 .checkout #payment-message:empty { display: none; }
-.checkout button + p { margin-top: 16px; overflow-wrap: anywhere; }
+.checkout-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin: 24px 0; }
+.checkout-id { overflow-wrap: anywhere; }
+
+@media (min-width: 761px) {
+  .checkout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 360px); align-items: start; gap: clamp(32px, 6vw, 88px); }
+}
+
+@media (min-width: 761px) and (min-height: 650px) {
+  .checkout-actions { position: sticky; top: 32px; }
+}
 
 .policy { max-width: 760px; line-height: 1.8; overflow-wrap: anywhere; }
 .policy h1 { font-size: clamp(28px, 5vw, 48px); line-height: 1.25; letter-spacing: -.04em; }

@@ -426,7 +426,11 @@ async function finishJudge(record, status, result) {
   }
 }
 
-const supportLink = '<a href="privacy.html#contact" target="_blank" rel="noopener">お問い合わせ窓口（新しいタブ）</a>';
+function newTabLink(href, label) {
+  return `<a href="${href}" target="_blank" rel="noopener" aria-label="${label}（新しいタブ）">${label}<span class="new-tab-mark" aria-hidden="true">↗</span></a>`;
+}
+
+const supportLink = newTabLink('privacy.html#contact', 'お問い合わせ窓口');
 
 function supportPrompt(record) {
   return `${record.judge_id ? 'JUDGE IDを添えて、' : ''}${supportLink}へご連絡ください。`;
@@ -610,39 +614,45 @@ async function renderPayment(record, data) {
   }
 
   app.innerHTML = `<section class="screen checkout">
-    <h1>1 JUDGE</h1>
-    <p class="checkout-price"><strong>100円</strong>（税込）</p>
-    <p>1 JUDGEで1回分の判定を利用できます。Apple PayまたはGoogle Payでの支払いを確認すると、判定を自動で開始します。</p>
-    <ul class="checkout-conditions">
-      <li>判定結果が保存される前に処理が失敗した場合は、支払い確認から24時間以内に、追加料金なしで同じ入力で再試行できます。</li>
-      <li>通信障害などで結果を受け取れなかった場合は、結果の保存から24時間以内に、同じブラウザで同じ結果を再表示できます。完了後は、ブラウザのHISTORYに保存した結果を開けます。</li>
-      <li>AIによる補足コメントは付随機能です。判定結果が正常に保存されていれば、コメントを生成・表示できなくても判定は成立します。</li>
-    </ul>
-    <h2>判定内容の確認</h2>
-    <dl class="checkout-input">
-      <dt>車両</dt><dd>${escapeHtml(record.vehicle ?? '')}</dd>
-      <dt>主な用途</dt><dd>${escapeHtml(record.usage ?? '')}</dd>
-      <dt>付けたいパーツ</dt><dd>${escapeHtml(record.part ?? '')}</dd>
-      <dt>パーツの説明</dt><dd>${escapeHtml(record.partDescription ?? '')}</dd>
-      <dt>なぜ付けたい？</dt><dd>${escapeHtml(record.intent ?? '')}</dd>
-    </dl>
-    <p>JUDGEの作成から30分で支払い操作を停止します。支払い前にキャンセルでき、入力を修正する場合もキャンセル後に入力画面へ戻れます。</p>
-    <h2>キャンセル・返金</h2>
-    <p>支払い確定後は、判定結果の保存前も含め、利用者都合によるキャンセル・返金はお受けしていません。サービス側の事情で判定を提供できない場合は、${supportLink}へご連絡ください。</p>
-    <p>
-      <a href="terms.html" target="_blank" rel="noopener">利用規約（新しいタブ）</a><br>
-      <a href="privacy.html" target="_blank" rel="noopener">プライバシーポリシー（新しいタブ）</a><br>
-      <a href="commercial-disclosure.html" target="_blank" rel="noopener">特定商取引法に基づく表記（新しいタブ）</a>
-    </p>
-    <label class="checkout-consent"><input id="checkout-consent" type="checkbox" aria-describedby="checkout-consent-hint"> 利用規約に同意する</label>
-    <div id="express-checkout" inert></div>
-    <p class="form-note" id="checkout-consent-hint">利用規約に同意すると、支払いボタンを使えます。</p>
-    <p id="payment-message" role="status">決済方法を確認しています…</p>
-    <p id="wallet-feedback" role="status" hidden></p>
-    <button class="secondary" id="cancel-payment" type="button">キャンセル</button>
-    <button class="secondary" id="verify-payment" hidden>支払い状況を確認</button>
-    <p>JUDGE ID <code>${escapeHtml(record.judge_id)}</code></p>
-    <p id="payment-support" hidden>状態を確認できない場合は、${supportPrompt(record)}</p>
+    <div class="checkout-details">
+      <h1>1 JUDGE</h1>
+      <p class="checkout-price"><strong>100円</strong>（税込）</p>
+      <p>1 JUDGEで1回分の判定を利用できます。Apple PayまたはGoogle Payでの支払いを確認すると、判定を自動で開始します。</p>
+      <ul class="checkout-conditions">
+        <li>判定結果が保存される前に処理が失敗した場合は、支払い確認から24時間以内に、追加料金なしで同じ入力で再試行できます。</li>
+        <li>通信障害などで結果を受け取れなかった場合は、結果の保存から24時間以内に、同じブラウザで同じ結果を再表示できます。完了後は、ブラウザのHISTORYに保存した結果を開けます。</li>
+        <li>AIによる補足コメントは付随機能です。判定結果が正常に保存されていれば、コメントを生成・表示できなくても判定は成立します。</li>
+      </ul>
+      <h2>判定内容の確認</h2>
+      <dl class="checkout-input">
+        <dt>車両</dt><dd>${escapeHtml(record.vehicle ?? '')}</dd>
+        <dt>主な用途</dt><dd>${escapeHtml(record.usage ?? '')}</dd>
+        <dt>付けたいパーツ</dt><dd>${escapeHtml(record.part ?? '')}</dd>
+        <dt>パーツの説明</dt><dd>${escapeHtml(record.partDescription ?? '')}</dd>
+        <dt>なぜ付けたい？</dt><dd>${escapeHtml(record.intent ?? '')}</dd>
+      </dl>
+      <p>JUDGEの作成から30分で支払い操作を停止します。支払い前にキャンセルでき、入力を修正する場合もキャンセル後に入力画面へ戻れます。</p>
+      <h2>キャンセル・返金</h2>
+      <p>支払い確定後は、判定結果の保存前も含め、利用者都合によるキャンセル・返金はお受けしていません。サービス側の事情で判定を提供できない場合は、${supportLink}へご連絡ください。</p>
+    </div>
+    <div class="checkout-actions">
+      <nav class="checkout-legal" aria-label="法令関連">
+        ${newTabLink('terms.html', '利用規約')}
+        ${newTabLink('privacy.html', 'プライバシーポリシー')}
+        ${newTabLink('commercial-disclosure.html', '特定商取引法に基づく表記')}
+      </nav>
+      <label class="checkout-consent"><input id="checkout-consent" type="checkbox" aria-describedby="checkout-consent-hint"> 利用規約に同意する</label>
+      <div id="express-checkout" inert></div>
+      <p class="form-note" id="checkout-consent-hint">利用規約に同意すると、支払いボタンを使えます。</p>
+      <p id="payment-message" role="status">決済方法を確認しています…</p>
+      <p id="wallet-feedback" role="status" hidden></p>
+      <div class="checkout-buttons">
+        <button class="secondary" id="cancel-payment" type="button">キャンセル</button>
+        <button class="secondary" id="verify-payment" hidden>支払い状況を確認</button>
+      </div>
+      <p class="checkout-id">JUDGE ID <code>${escapeHtml(record.judge_id)}</code></p>
+      <p id="payment-support" hidden>状態を確認できない場合は、${supportPrompt(record)}</p>
+    </div>
   </section>`;
   focusPageStart();
   const container = document.querySelector('#express-checkout');
