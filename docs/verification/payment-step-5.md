@@ -46,7 +46,7 @@
 - 実機の通常有料フローは、macOS 26.7.3 / Chrome 158.0.8127.37 / Google Pay、DevToolsの通信制限なしで確認した。対象JUDGEは `00000000-0000-4000-8000-000000000006`。2枚のNetwork記録で、作成POST 200 → 決済確認前の状態GET 25件 → `payment/verify` 200 → `run` 202 → 判定開始後の状態GET 4件 → `complete` 200 を確認した。
 - 状態GETの開始間隔は決済確認前・判定開始後ともに約1.2秒（Waterfallの目盛りからの概算）。状態GET 29件はすべてHTTP 200で、対象のJUDGE API 33件にHTTP 429はなかった。`complete` は記録開始から約39秒の位置にあり、約70秒までの記録にその後の状態GETはなかった。
 - Node.js 24.22.3でフロントエンドとWorkerの自動テスト50件が通過。既定設定のWrangler dry-runと、旧APIのネイティブレート制限のローカルテストも通過した。有料ルートの実測は上記のSandbox記録を参照。
-- Webhook単独での決済確定はステップ2で確認済み。通常決済時に直接確認とWebhookのどちらが先にD1を更新したかは既存記録から判定できない。到着順を検証する場合はブラウザの応答、Workbenchの配信、D1の更新を同じJUDGEで照合する。
+- 通常のSandbox決済で、署名付きWebhookがブラウザの直接確認より先に到着し、D1の状態を `paid` に更新した。その後、D1でSandboxのPaymentIntent IDと最終状態 `completed` を確認した。
 - Chromeの2タブ作成確認で、両タブに同じ確認内容が表示された（利用者確認）。共有されたJUDGE IDは `00000000-0000-4000-8000-000000000009`。テスト用D1では対応する行が1件あり、SandboxのCheckout Session IDが紐付き、PaymentIntent IDなしの `canceled` だった。作成からキャンセル確定まで14秒。Stripe側で同じJUDGEに対応するSessionの総数は未照会。
 
 ### 決済後のスクロール
