@@ -58,10 +58,28 @@ function state(row) {
   return { ...result, ...judgmentState(row) };
 }
 
+export function paidMode(env) {
+  return env.PAYMENT_MODE === 'test' || env.PAYMENT_MODE === 'live';
+}
+
+export function stripeMode(env) {
+  return Number(env.PAYMENT_MODE === 'live');
+}
+
+function rowMatchesStripe(env, row) {
+  return row?.stripe_livemode === stripeMode(env) && row.stripe_account_id === env.STRIPE_ACCOUNT_ID;
+}
+
+function sessionMatchesMode(id, live) {
+  return typeof id === 'string' && sessionIdPattern.test(id) && id.startsWith(live ? 'cs_live_' : 'cs_test_');
+}
+
 function stripeConfigured(env) {
+  const mode = env.PAYMENT_MODE;
   return /^acct_[A-Za-z0-9]+$/.test(env.STRIPE_ACCOUNT_ID) &&
     /^\d{4}-\d{2}-\d{2}\.[a-z]+$/.test(env.STRIPE_API_VERSION) &&
-    /^sk_test_/.test(env.STRIPE_SECRET_KEY) && /^pk_test_/.test(env.STRIPE_PUBLISHABLE_KEY) &&
+    env.STRIPE_SECRET_KEY?.startsWith(`sk_${mode}_`) &&
+    env.STRIPE_PUBLISHABLE_KEY?.startsWith(`pk_${mode}_`) &&
     /^whsec_/.test(env.STRIPE_WEBHOOK_SECRET) && tokenPattern.test(env.JUDGE_REQUEST_HMAC_SECRET);
 }
 
@@ -87,7 +105,7 @@ async function stripe(env, path, { method = 'GET', params, key, version = env.ST
 
 function checkSession(row, session) {
   const params = new URLSearchParams(row.stripe_creation_params);
-  return sessionIdPattern.test(session?.id) &&
+  return sessionMatchesMode(session?.id, row.stripe_livemode) &&
     (!row.stripe_session_id || row.stripe_session_id === session.id) &&
     session.client_reference_id === row.judge_id && session.livemode === Boolean(row.stripe_livemode) &&
     session.mode === 'payment' && session.ui_mode === params.get('ui_mode') &&
@@ -102,7 +120,7 @@ function isOpenUnpaid(session) {
 }
 
 function getSession(env, row, id = row.stripe_session_id, expandPayment = false, deadline) {
-  if (!sessionIdPattern.test(id) || row.stripe_account_id !== env.STRIPE_ACCOUNT_ID) {
+  if (!rowMatchesStripe(env, row) || !sessionMatchesMode(id, row.stripe_livemode)) {
     throw new Error('Invalid Stripe session reference');
   }
   const query = expandPayment ? '?expand%5B%5D=payment_intent' : '';
@@ -133,7 +151,7 @@ async function applyPayment(db, row, session) {
 async function findSession(env, row) {
   const deadline = Date.now() + 20000;
   const options = { version: row.stripe_api_version, deadline };
-  if (row.stripe_account_id !== env.STRIPE_ACCOUNT_ID) return null;
+  if (!rowMatchesStripe(env, row)) return null;
   const account = await stripe(env, 'account', options);
   if (account.id !== row.stripe_account_id) return null;
 
@@ -149,7 +167,7 @@ async function findSession(env, row) {
     const page = await stripe(env, `checkout/sessions?${query}`, options);
     if (!Array.isArray(page.data) || typeof page.has_more !== 'boolean') return null;
     for (const session of page.data) {
-      if (!sessionIdPattern.test(session?.id) || seen.has(session.id)) return null;
+      if (!sessionMatchesMode(session?.id, row.stripe_livemode) || seen.has(session.id)) return null;
       seen.add(session.id);
       if (session.client_reference_id === row.judge_id) {
         if (candidate) return null;
@@ -222,9 +240,10 @@ export async function reconcileExpiredPayments(env, at) {
   if (!stripeConfigured(env)) throw new Error('Stripe reconciliation is not configured');
   const { results } = await env.JUDGES_DB.prepare(`
     SELECT judge_id FROM judges
-    WHERE status = 'pending_payment' AND MAX(expires_at, payment_reconcile_after) <= ?
+    WHERE status = 'pending_payment' AND stripe_livemode = ? AND stripe_account_id = ?
+      AND MAX(expires_at, payment_reconcile_after) <= ?
     ORDER BY MAX(expires_at, payment_reconcile_after) LIMIT 4
-  `).bind(at).all();
+  `).bind(stripeMode(env), env.STRIPE_ACCOUNT_ID, at).all();
   // Each row is claimed before Stripe access. Transient failures leave it due for a later run.
   await Promise.allSettled(results.map(row => reconcileExpiredPayment(env, row, at)));
 }
@@ -258,19 +277,24 @@ async function create(request, env) {
     'line_items[0][price_data][product_data][name]': 'SUPER NORMAL JUDGE',
     'line_items[0][quantity]': '1'
   });
-  await db.prepare(`
-    INSERT INTO judges (
-      judge_id, request_id, request_id_hmac, request_id_hmac_key_version, resume_token_hash,
-      status, vehicle, usage, part, part_description, intent, created_at, expires_at,
-      stripe_creation_params, stripe_idempotency_key, stripe_account_id, stripe_api_version, stripe_livemode
-    ) VALUES (?, ?, ?, 1, ?, 'pending_payment', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
-    ON CONFLICT (request_id_hmac_key_version, request_id_hmac) DO NOTHING
-  `).bind(judgeId, input.request_id, requestHash, hash, ...fields.map(field => input[field]),
-    createdAt, createdAt + 30 * minute, params.toString(), `checkout-session:${judgeId}`,
-    env.STRIPE_ACCOUNT_ID, env.STRIPE_API_VERSION).run();
+  const purchasesPaused = env.PAYMENT_PURCHASES_PAUSED === 'true';
+  if (!purchasesPaused) {
+    await db.prepare(`
+      INSERT INTO judges (
+        judge_id, request_id, request_id_hmac, request_id_hmac_key_version, resume_token_hash,
+        status, vehicle, usage, part, part_description, intent, created_at, expires_at,
+        stripe_creation_params, stripe_idempotency_key, stripe_account_id, stripe_api_version, stripe_livemode
+      ) VALUES (?, ?, ?, 1, ?, 'pending_payment', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT (request_id_hmac_key_version, request_id_hmac) DO NOTHING
+    `).bind(judgeId, input.request_id, requestHash, hash, ...fields.map(field => input[field]),
+      createdAt, createdAt + 30 * minute, params.toString(), `checkout-session:${judgeId}`,
+      env.STRIPE_ACCOUNT_ID, env.STRIPE_API_VERSION, stripeMode(env)).run();
+  }
   let row = await db.prepare(`
     SELECT * FROM judges WHERE request_id_hmac_key_version = 1 AND request_id_hmac = ?
   `).bind(requestHash).first();
+  if (!row && purchasesPaused) return error('purchases_paused', 503);
+  if (!rowMatchesStripe(env, row)) return error('payment_unavailable', 503);
   if (terminal.has(row.status)) return error('creation_already_terminated', 409);
   if (!sameHash(hash, row.resume_token_hash) || fields.some(field =>
     input[field] !== row[field === 'partDescription' ? 'part_description' : field])) {
@@ -287,7 +311,6 @@ async function create(request, env) {
   } else if (now() >= row.created_at + 14 * minute) {
     session = await recoverCheckout(env, row);
   } else {
-    if (row.stripe_account_id !== env.STRIPE_ACCOUNT_ID) return reconcile(row);
     const account = await stripe(env, 'account', { version: row.stripe_api_version });
     if (account.id !== row.stripe_account_id) return reconcile(row);
     if (now() >= row.created_at + 14 * minute) return reconcile(row);
@@ -383,10 +406,14 @@ async function webhook(request, env) {
     return response({ received: true });
   }
   const candidate = event.data?.object;
-  if (event.livemode !== false || !uuid.test(candidate?.client_reference_id) ||
-      !sessionIdPattern.test(candidate?.id)) return error('invalid_event', 400);
+  const live = Boolean(stripeMode(env));
+  if (event.livemode !== live || candidate?.livemode !== live ||
+      (event.account !== undefined && event.account !== env.STRIPE_ACCOUNT_ID) ||
+      !uuid.test(candidate?.client_reference_id) || !sessionMatchesMode(candidate?.id, live)) return error('invalid_event', 400);
   const row = await getJudge(env.JUDGES_DB, candidate.client_reference_id);
-  if (!row || row.status !== 'pending_payment') return response({ received: true });
+  if (!row) return response({ received: true });
+  if (!rowMatchesStripe(env, row)) return error('session_mismatch', 409);
+  if (row.status !== 'pending_payment') return response({ received: true });
   const session = await getSession(env, row, candidate.id);
   if (!checkSession(row, session)) return error('session_mismatch', 409);
   if (session.payment_status === 'paid') await applyPayment(env.JUDGES_DB, row, session);
@@ -394,11 +421,10 @@ async function webhook(request, env) {
 }
 
 export async function handlePayment(request, env, pathname, ctx) {
-  // Paid JUDGE routes are exposed only in explicitly configured Stripe test environments.
   if (pathname === '/api/payment/config' && request.method === 'GET') {
-    return response({ enabled: env.PAYMENT_MODE === 'test' });
+    return response({ enabled: paidMode(env) });
   }
-  if (env.PAYMENT_MODE !== 'test') return error('not_found', 404);
+  if (!paidMode(env)) return error('not_found', 404);
   const match = pathname.match(/^\/api\/judges\/([^/]+)(?:\/(payment\/verify|cancel|run|complete))?$/);
   if (!match && !['/api/judges', '/api/stripe/webhook'].includes(pathname)) return error('not_found', 404);
   const action = match?.[2];
@@ -417,7 +443,8 @@ export async function handlePayment(request, env, pathname, ctx) {
     const canReplayCompletion = current => retryHash && current?.status === 'completed' &&
       current.completed_at + day > now() && sameHash(retryHash, current.complete_retry_token_hash);
 
-    if (!sameHash(await tokenHash(token), row?.resume_token_hash) && !canReplayCompletion(row)) {
+    if (!rowMatchesStripe(env, row) ||
+        (!sameHash(await tokenHash(token), row.resume_token_hash) && !canReplayCompletion(row))) {
       return error('judge_unavailable', 404);
     }
     const limiter = action ? env.PAYMENT_ACTION_LIMITER : env.JUDGE_STATUS_LIMITER;

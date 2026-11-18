@@ -1,29 +1,31 @@
 import { commentStaleAfter, day, judgmentRecovery, now, processingStaleAfter } from './lifecycle.js';
-import { reconcileExpiredPayments } from './payments.js';
+import { paidMode, reconcileExpiredPayments, stripeMode } from './payments.js';
 
 export async function cleanupJudges(env) {
-  if (env.PAYMENT_MODE !== 'test') return;
+  if (!paidMode(env)) return;
   const db = env.JUDGES_DB;
   if (!db) throw new Error('JUDGE cleanup is not configured');
   const at = now();
+  const stripeScope = [stripeMode(env), env.STRIPE_ACCOUNT_ID];
+  const stripeFilter = 'stripe_livemode = ? AND stripe_account_id = ?';
 
   // Keep the scheduled run within the D1 query budget even when every batch is full.
   const recoveryLimit = 7;
   const recoveryFields = 'judge_id, status, expires_at, processing_attempt_id, processing_started_at, comment_status, comment_started_at';
   const recoveryCandidates = await db.batch([
     db.prepare(`
-      SELECT ${recoveryFields} FROM judges WHERE status IN ('paid', 'retryable', 'result_ready') AND expires_at <= ?
+      SELECT ${recoveryFields} FROM judges WHERE ${stripeFilter} AND status IN ('paid', 'retryable', 'result_ready') AND expires_at <= ?
       ORDER BY status, expires_at LIMIT ?
-    `).bind(at, recoveryLimit),
+    `).bind(...stripeScope, at, recoveryLimit),
     db.prepare(`
-      SELECT ${recoveryFields} FROM judges WHERE status = 'processing' AND processing_started_at < ?
+      SELECT ${recoveryFields} FROM judges WHERE ${stripeFilter} AND status = 'processing' AND processing_started_at < ?
       ORDER BY processing_started_at LIMIT ?
-    `).bind(at - processingStaleAfter, recoveryLimit),
+    `).bind(...stripeScope, at - processingStaleAfter, recoveryLimit),
     db.prepare(`
-      SELECT ${recoveryFields} FROM judges WHERE status = 'result_ready' AND comment_status = 'pending'
+      SELECT ${recoveryFields} FROM judges WHERE ${stripeFilter} AND status = 'result_ready' AND comment_status = 'pending'
         AND comment_started_at <= ? AND expires_at > ?
       ORDER BY comment_started_at LIMIT ?
-    `).bind(at - commentStaleAfter, at, recoveryLimit)
+    `).bind(...stripeScope, at - commentStaleAfter, at, recoveryLimit)
   ]);
   const statements = recoveryCandidates.flatMap(({ results }) =>
     results.map(row => judgmentRecovery(db, row, at)).filter(Boolean));
@@ -34,17 +36,17 @@ export async function cleanupJudges(env) {
   await db.batch([
     db.prepare(`
       UPDATE judges SET complete_retry_token_hash = NULL WHERE judge_id IN (
-        SELECT judge_id FROM judges WHERE status = 'completed' AND complete_retry_token_hash IS NOT NULL
+        SELECT judge_id FROM judges WHERE ${stripeFilter} AND status = 'completed' AND complete_retry_token_hash IS NOT NULL
           AND completed_at <= ? ORDER BY completed_at LIMIT 100
       )
-    `).bind(at - day),
+    `).bind(...stripeScope, at - day),
     ...retention.map(([status, column]) => db.prepare(`
       DELETE FROM judges WHERE judge_id IN (
-        SELECT judge_id FROM judges WHERE status = ? AND ${column} <= unixepoch(?, 'unixepoch', '-2 years')
+        SELECT judge_id FROM judges WHERE ${stripeFilter} AND status = ? AND ${column} <= unixepoch(?, 'unixepoch', '-2 years')
           AND unixepoch(${column}, 'unixepoch', '+2 years') <= ?
         ORDER BY ${column} LIMIT 100
       )
-    `).bind(status, at, at))
+    `).bind(...stripeScope, status, at, at))
   ]);
   await reconcileExpiredPayments(env, at);
 }

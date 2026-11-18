@@ -59,9 +59,9 @@ function fixture(t) {
       const params = new URLSearchParams(options.body);
       stripe.creation.push([options.headers['Idempotency-Key'], options.body]);
       stripe.session ??= {
-        id: 'cs_test_Example', client_reference_id: params.get('client_reference_id'),
+        id: `cs_${env.PAYMENT_MODE}_${params.get('client_reference_id').replaceAll('-', '')}`, client_reference_id: params.get('client_reference_id'),
         expires_at: Number(params.get('expires_at')), amount_total: 100, currency: 'jpy',
-        mode: 'payment', ui_mode: 'elements', livemode: false, status: 'open',
+        mode: 'payment', ui_mode: 'elements', livemode: env.PAYMENT_MODE === 'live', status: 'open',
         payment_status: 'unpaid', payment_intent: null, client_secret: 'checkout_secret'
       };
       if (stripe.loseCreationResponse) {
@@ -80,7 +80,7 @@ function fixture(t) {
       stripe.session.status = 'expired';
       return Response.json(stripe.session);
     }
-    assert.equal(path, '/v1/checkout/sessions/cs_test_Example');
+    assert.equal(path, `/v1/checkout/sessions/${stripe.session.id}`);
     stripe.reads++;
     return stripe.getFailure ? Response.json({}, { status: 502 }) : Response.json(stripe.session);
   });
@@ -94,8 +94,8 @@ function fixture(t) {
     }), env, ctx);
     return { status: response.status, data: await response.json() };
   }
-  function sendWebhook(valid = true) {
-    const body = JSON.stringify({ type: 'checkout.session.completed', livemode: false, data: { object: stripe.session } });
+  function sendWebhook(valid = true, livemode = env.PAYMENT_MODE === 'live') {
+    const body = JSON.stringify({ type: 'checkout.session.completed', livemode, data: { object: stripe.session } });
     const timestamp = Math.floor(Date.now() / 1000);
     const digest = createHmac('sha256', env.STRIPE_WEBHOOK_SECRET).update(`${timestamp}.${body}`).digest('hex');
     return call('/api/stripe/webhook', { body, signature: `t=${timestamp},v1=${valid ? digest : '0'.repeat(64)}` });
@@ -575,4 +575,63 @@ test('Cron conditionally skips an attempt replaced after its initial read', asyn
   assert.deepEqual({ ...db.prepare('SELECT status, processing_attempt_id FROM judges').get() }, {
     status: 'processing', processing_attempt_id: 'replacement_attempt'
   });
+});
+
+test('live mode rejects mixed Stripe keys, events, Sessions and D1 rows', async t => {
+  const { db, env, stripe, create, call, sendWebhook, cron } = fixture(t);
+  env.PAYMENT_MODE = 'live';
+  env.STRIPE_SECRET_KEY = 'sk_live_mock';
+  assert.equal((await create()).status, 503);
+  assert.equal(stripe.creation.length, 0);
+  env.STRIPE_PUBLISHABLE_KEY = 'pk_live_mock';
+  assert.equal((await call('/api/payment/config', { method: 'GET' })).data.enabled, true);
+  assert.equal((await call('/api/judge')).status, 404);
+
+  const created = await create();
+  assert.equal(created.status, 200);
+  assert.equal(db.prepare('SELECT stripe_livemode FROM judges').get().stripe_livemode, 1);
+  const base = `/api/judges/${created.data.judge_id}`;
+  stripe.session.payment_status = 'paid';
+  stripe.session.status = 'complete';
+  assert.equal((await sendWebhook(true, false)).status, 400);
+  stripe.session.livemode = false;
+  assert.equal((await sendWebhook()).status, 400);
+  assert.equal((await call(base + '/payment/verify')).status, 409);
+  stripe.session.livemode = true;
+
+  db.prepare('UPDATE judges SET stripe_livemode = 0, expires_at = 1').run();
+  assert.equal((await call(base, { method: 'GET' })).status, 404);
+  assert.equal((await create()).status, 503);
+  assert.equal((await sendWebhook()).status, 409);
+  const reads = stripe.reads;
+  await cron();
+  assert.equal(stripe.reads, reads);
+
+  db.prepare('UPDATE judges SET stripe_livemode = 1').run();
+  await cron();
+  assert.equal(db.prepare('SELECT status FROM judges').get().status, 'paid');
+  assert.equal((await sendWebhook()).status, 200);
+});
+
+test('pausing purchases blocks new JUDGE rows and preserves recovery of existing requests', async t => {
+  const { db, env, stripe, call, input, create } = fixture(t);
+  stripe.loseCreationResponse = true;
+  assert.equal((await create()).status, 503);
+  const existing = db.prepare('SELECT judge_id FROM judges').get().judge_id;
+
+  env.PAYMENT_PURCHASES_PAUSED = 'true';
+  const newInput = { ...input, request_id: randomUUID() };
+  assert.deepEqual(await call('/api/judges', { body: newInput }),
+    { status: 503, data: { code: 'purchases_paused' } });
+  assert.equal(db.prepare('SELECT count(*) AS count FROM judges').get().count, 1);
+  assert.equal(stripe.creation.length, 1);
+  assert.equal((await create()).data.judge_id, existing);
+  const base = `/api/judges/${existing}`;
+  assert.equal((await call(base + '/payment/verify')).data.payment_confirmation, 'unpaid');
+  assert.equal((await call(base + '/cancel')).data.status, 'canceled');
+  assert.equal((await create()).data.code, 'creation_already_terminated');
+
+  env.PAYMENT_PURCHASES_PAUSED = 'false';
+  stripe.session = null;
+  assert.equal((await call('/api/judges', { body: newInput })).status, 200);
 });

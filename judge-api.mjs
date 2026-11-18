@@ -138,6 +138,7 @@ export async function paymentRequest(record, action, expectedStatus) {
   if (!response.ok && data.code !== 'session_reconciliation_pending') {
     const messages = {
       creation_already_terminated: 'このJUDGEは終了済みです。終了状態の確認についてお問い合わせください。',
+      purchases_paused: '現在、新規購入を一時停止しています。受付再開後に同じ画面から再確認してください。',
       judge_unavailable: 'JUDGEの状態を確認できません。JUDGE IDを添えてお問い合わせください。',
       rate_limited: '操作回数の上限に達しました。1分ほど待ってから再開してください。'
     };

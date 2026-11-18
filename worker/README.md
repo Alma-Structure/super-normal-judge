@@ -6,7 +6,20 @@ repository root; no framework or runtime dependency is added.
 
 The [Payment & JUDGE Lifecycle v0.1 specification](../docs/specs/payment-judge-lifecycle-v0.1.md)
 defines the paid flow. The default configuration serves the existing free
-JUDGE. The Stripe test mode uses D1 for payment and the JUDGE lifecycle.
+JUDGE. The paid modes (`test` and `live`) use D1 for payment and the JUDGE lifecycle.
+
+For paid deployments, set `PAYMENT_MODE` explicitly and use the Stripe keys,
+webhook signing secret, expected account and dedicated D1 for that environment.
+Both paid modes disable the legacy `POST /api/judge`. Use the
+[production preparation checklist](../docs/verification/payment-step-5.md#本番接続と公開順)
+when preparing the live deployment.
+
+To pause new purchases, set the Worker variable `PAYMENT_PURCHASES_PAUSED` to
+the string `"true"` and deploy that environment's configuration. New creation
+requests receive HTTP 503 with `purchases_paused`. Previously persisted JUDGEs
+can still resume checkout and continue through payment and fulfillment.
+Set the variable to `"false"` or remove it and deploy to resume new purchases.
+Keep Worker Secrets and the D1 binding intact across these configuration changes.
 
 ## Local development
 

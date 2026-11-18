@@ -94,7 +94,7 @@ OpenAI Platformの組織設定で `Share inputs and outputs with OpenAI` が `Di
 
 ## 本番接続と公開順
 
-現行実装はSandbox専用。設定だけで本番対応にはならない。ローカル実装の次工程で、決済フラグと有料API、Stripeキーのモード検証、D1の `stripe_livemode` 初期値、WebhookのイベントとSessionのモード判定、Cronの実行条件を一貫して切り替える。同一モードと明示的に指定したアカウントに限定し、キー・イベント・Session・D1の混在を拒否することを自動テストで確認する。既存の照合条件（JUDGE、金額、通貨、Session、決済状態など）を維持する。開始済みJUDGEを止めずに新規購入を一時停止する操作も、この段階で用意してSandboxで確認する。
+ローカル実装では `PAYMENT_MODE=live` を明示すると有料APIとCronを本番モードで動かせる。Stripeキー、署名済みWebhookイベント、Checkout Session、D1の記録のモードを照合し、指定したStripeアカウントに限定する。Sandboxと本番では専用D1と署名鍵を使用する。新規購入停止は `PAYMENT_PURCHASES_PAUSED="true"` で設定し、作成済みJUDGEの再開・処理は継続する。モード混在の拒否、Cronの照合、新規作成の停止と作成済みの復旧をローカルの自動テストで確認した。購入停止のSandbox実環境確認とStripe liveでの確認は残っている。
 
 1. **設定変更の承認対象**は公開HTTPSホストとCloudflareアカウント、対象Worker・専用本番D1、現行URLの扱い、Stripe liveアカウント、Webhook送信先。Stripeは対象ホストをPayment method domainsに登録し、両ウォレットを個別に確認する。StripeのアカウントID、APIバージョン、live publishable keyとlive secret keyの対応を確認する。
 2. 本番デプロイ前に対象指定でdry-runし、Worker名とD1名・UUID、`JUDGES_DB`、各レート制限、HTTPSルート、15分間隔のCron、アセットを確認する。承認後に対象D1に `0001`・`0002` を順に適用し、保留なしを確認する。Stripeキー、Webhook署名鍵、JUDGE作成用HMAC鍵、Jev/OpenAIキーはWorker Secretsに入れる。SandboxとはWorker、D1、Stripe鍵と署名鍵を分ける。
