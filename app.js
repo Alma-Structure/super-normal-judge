@@ -430,7 +430,7 @@ function newTabLink(href, label) {
   return `<a href="${href}" target="_blank" rel="noopener" aria-label="${label}（新しいタブ）">${label}<span class="new-tab-mark" aria-hidden="true">↗</span></a>`;
 }
 
-const supportLink = newTabLink('privacy.html#contact', 'お問い合わせ窓口');
+const supportLink = newTabLink('commercial-disclosure.html#contact', 'お問い合わせ窓口');
 
 function supportPrompt(record) {
   return `${record.judge_id ? 'JUDGE IDを添えて、' : ''}${supportLink}へご連絡ください。`;
