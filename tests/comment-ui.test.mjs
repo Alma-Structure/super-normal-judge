@@ -118,11 +118,54 @@ test('old Jev and mock history render without adding an OpenAI error or rewritin
   for (const record of context.readHistory()) {
     context.renderResult(record);
     assert.match(app.innerHTML, /84<span>%/);
+    assert.doesNotMatch(app.innerHTML, /JUDGE ID/);
     assert.doesNotMatch(app.innerHTML, /comment-title|assessment-title|生成できません/);
   }
   assert.match(app.innerHTML, /以前のモック説明/);
   context.renderHistory();
   assert.equal(stored, original);
+});
+
+test('paid results show a copyable JUDGE ID after being reopened from HISTORY', async () => {
+  const paidResult = { ...result, id: 'paid-judge-id', judge_id: 'paid-judge-id' };
+  const { querySelector, querySelectorAll } = context.document;
+  const previousStorage = stored;
+  const copyStatus = {};
+  let openHistoryResult;
+  let copy;
+  const copied = [];
+  context.document.querySelector = selector => {
+    if (selector === '#copy-judge-id' && app.innerHTML.includes('id="copy-judge-id"')) {
+      return { addEventListener(type, handler) { copy = handler; } };
+    }
+    if (selector === '#copy-judge-id-status') return copyStatus;
+    return querySelector(selector);
+  };
+  context.document.querySelectorAll = selector => selector === '[data-history-id]' ? [{
+    dataset: { historyId: paidResult.id },
+    addEventListener(type, handler) { openHistoryResult = handler; }
+  }] : querySelectorAll(selector);
+  context.navigator = { clipboard: { writeText: async value => { copied.push(value); } } };
+
+  try {
+    stored = null;
+    assert.equal(context.saveResult(paidResult), true);
+    context.renderHistory();
+    assert.doesNotMatch(app.innerHTML, /JUDGE ID|copy-judge-id/);
+    openHistoryResult();
+    assert.match(app.innerHTML, /JUDGE ID<\/span> <code>paid-judge-id<\/code>/);
+    await copy();
+    assert.deepEqual(copied, [paidResult.judge_id]);
+    assert.match(copyStatus.textContent, /コピーしました/);
+    delete context.navigator.clipboard;
+    await copy();
+    assert.match(copyStatus.textContent, /選択してコピー/);
+  } finally {
+    context.document.querySelector = querySelector;
+    context.document.querySelectorAll = querySelectorAll;
+    delete context.navigator;
+    stored = previousStorage;
+  }
 });
 
 test('JUDGE AGAIN restores only the five inputs; new request has no previous results', async () => {

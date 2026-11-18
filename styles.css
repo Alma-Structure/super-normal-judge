@@ -111,6 +111,9 @@ a.wordmark { color: inherit; text-decoration: none; }
 .track i { display: block; height: 100%; background: var(--accent); }
 .result-actions { display: flex; gap: 12px; margin-top: 42px; }
 .result-actions button { flex: 1; }
+.result-judge-id { margin-top: 28px; }
+.result-judge-id code { overflow-wrap: anywhere; }
+.result-judge-id button { min-height: 32px; padding: 0 8px; border: 0; background: transparent; color: inherit; text-decoration: underline; cursor: pointer; }
 
 .section-head { display: flex; justify-content: space-between; align-items: end; gap: 20px; margin-bottom: 36px; }
 .section-head h1 { margin: 0; }

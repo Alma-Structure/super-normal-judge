@@ -167,9 +167,27 @@ function renderResult(result, awaitingCompletion = false, status = '') {
       </div>
     </div>
     ${awaitingCompletion ? '<div id="completion-controls"></div>' : ''}
+    ${result.judge_id ? `<div class="result-judge-id form-note">
+      <div><span>JUDGE ID</span> <code>${escapeHtml(result.judge_id)}</code>
+        <button type="button" id="copy-judge-id" aria-label="JUDGE IDをコピー">コピー</button>
+      </div>
+      <p class="form-note" id="copy-judge-id-status" role="status"></p>
+    </div>` : ''}
   </section>`;
   document.querySelector('#share-button')?.addEventListener('click', () => openShare(result));
   document.querySelector('#judge-again')?.addEventListener('click', () => navigate('input', result.input));
+  const copyJudgeId = document.querySelector('#copy-judge-id');
+  if (copyJudgeId) {
+    const copyStatus = document.querySelector('#copy-judge-id-status');
+    copyJudgeId.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(result.judge_id);
+        copyStatus.textContent = 'JUDGE IDをコピーしました。';
+      } catch {
+        copyStatus.textContent = 'コピーできませんでした。表示されているJUDGE IDを選択してコピーしてください。';
+      }
+    });
+  }
 }
 
 function renderExplanation(explanation) {
