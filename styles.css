@@ -151,7 +151,7 @@ a.wordmark { color: inherit; text-decoration: none; }
   .screen { padding: 48px 0 64px; }
   .input-layout, .about-grid, .result-details { grid-template-columns: 1fr; }
   .intro-lockup { position: static; }
-  .intro-lockup .hot-hatch { width: 170px; margin: 28px 0 42px auto; }
+  .intro-lockup .hot-hatch { width: 240px; margin: 0 0 0 auto; }
   .form-grid { grid-template-columns: 1fr; }
   .field.full, .form-actions { grid-column: auto; }
   .form-actions .primary { width: 100%; }
