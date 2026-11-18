@@ -290,6 +290,9 @@ test('wallet confirmation keeps checkout mounted until Stripe finishes and cance
     }]));
   const { querySelector } = context.document;
   context.document.querySelector = selector => controls[selector] ?? querySelector(selector);
+  const scrollTo = context.window.scrollTo;
+  const scrolls = [];
+  context.window.scrollTo = ({ top, behavior }) => { scrolls.push([top, behavior]); };
   context.document.body = { style: {
     getPropertyValue: name => bodyStyle.get(name) ?? '',
     getPropertyPriority: () => '',
@@ -347,6 +350,7 @@ test('wallet confirmation keeps checkout mounted until Stripe finishes and cance
       judge_id: 'example', vehicle: '車両A', usage: '通勤', part: '部品B',
       partDescription: '<script>確認する入力</script>', intent: '整備'
     }, { checkout: { client_secret: 'secret', publishable_key: 'pk_test_example' } });
+    assert.deepEqual(scrolls, [[0, 'instant']]);
     assert.match(app.innerHTML, /100円<\/strong>（税込）/);
     assert.match(app.innerHTML, /支払い確認から24時間以内に、追加料金なし/);
     assert.match(app.innerHTML, /結果の保存から24時間以内/);
@@ -384,6 +388,7 @@ test('wallet confirmation keeps checkout mounted until Stripe finishes and cance
     assert.equal(cancel.disabled, true);
     await events.get('verify-payment:click')();
     assert.equal(cancel.disabled, false);
+    assert.deepEqual(scrolls, [[0, 'instant']]);
     assert.equal(verify.hidden, true);
     assert.equal(controls['#payment-support'].hidden, true);
     bodyStyle.set('overflow', 'hidden');
@@ -402,6 +407,7 @@ test('wallet confirmation keeps checkout mounted until Stripe finishes and cance
     assert.deepEqual(calls, [...Array(3).fill('payment/verify'), 'status', 'payment/verify', 'run']);
   } finally {
     context.document.querySelector = querySelector;
+    context.window.scrollTo = scrollTo;
     delete context.document.body;
   }
 });
@@ -456,6 +462,9 @@ test('paid result completion waits for HISTORY or an explicit skip and resumes a
     querySelector: context.document.querySelector, setItem: context.localStorage.setItem };
   const handlers = new Map();
   const controls = { innerHTML: '', textContent: '' };
+  const scrollTo = context.window.scrollTo;
+  const scrolls = [];
+  context.window.scrollTo = ({ top, behavior }) => { scrolls.push([top, behavior]); };
   let active = record;
   let writes = 0;
   let failHistory = true;
@@ -489,6 +498,7 @@ test('paid result completion waits for HISTORY or an explicit skip and resumes a
   stored = null;
   try {
     await context.renderPaidResult(record, paidResult);
+    assert.deepEqual(scrolls, [[0, 'instant']]);
     assert.match(app.innerHTML, /84<span>%/);
     assert.match(controls.innerHTML, /保存せず終了.*終了後は再表示できません/);
     assert.deepEqual(calls, []);
@@ -505,7 +515,9 @@ test('paid result completion waits for HISTORY or an explicit skip and resumes a
 
     active = record;
     failHistory = false;
+    const previousScrollCount = scrolls.length;
     await context.renderPaidResult(record, paidResult);
+    assert.deepEqual(scrolls.slice(previousScrollCount), [[0, 'instant']]);
     assert.equal(writes, 1);
     assert.equal(context.saveResult(paidResult), true);
     assert.equal(writes, 1);
@@ -516,5 +528,6 @@ test('paid result completion waits for HISTORY or an explicit skip and resumes a
     Object.assign(context, globals);
     context.document.querySelector = querySelector;
     context.localStorage.setItem = setItem;
+    context.window.scrollTo = scrollTo;
   }
 });

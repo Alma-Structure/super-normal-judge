@@ -47,6 +47,11 @@ function setActiveNav(view) {
   });
 }
 
+function focusPageStart() {
+  app.focus({ preventScroll: true });
+  window.scrollTo({ top: 0, behavior: 'instant' });
+}
+
 function navigate(view, data) {
   if (judging) return;
   setActiveNav(view);
@@ -54,8 +59,7 @@ function navigate(view, data) {
   if (view === 'history') renderHistory();
   if (view === 'about') renderAbout();
   if (view === 'result' && data) renderResult(data);
-  app.focus({ preventScroll: true });
-  window.scrollTo({ top: 0, behavior: 'smooth' });
+  focusPageStart();
 }
 
 function renderInput(input = {}, error = '', status = '') {
@@ -418,9 +422,8 @@ async function finishJudge(record, status, result) {
   } else {
     setActiveNav('input');
     renderInput(status === 'canceled' ? record : {}, '', message);
+    focusPageStart();
   }
-  app.focus({ preventScroll: true });
-  window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
 const supportLink = '<a href="privacy.html#contact" target="_blank" rel="noopener">お問い合わせ窓口（新しいタブ）</a>';
@@ -532,8 +535,7 @@ async function confirmCompletion(record, result) {
 
 async function renderPaidResult(record, result) {
   renderResult(result, true);
-  app.focus({ preventScroll: true });
-  window.scrollTo({ top: 0, behavior: 'smooth' });
+  focusPageStart();
   const controls = document.querySelector('#completion-controls');
 
   async function complete(saveHistory = true) {
@@ -640,6 +642,7 @@ async function renderPayment(record, data) {
     <p>JUDGE ID <code>${escapeHtml(record.judge_id)}</code></p>
     <p id="payment-support" hidden>状態を確認できない場合は、${supportPrompt(record)}</p>
   </section>`;
+  focusPageStart();
   const container = document.querySelector('#express-checkout');
   const message = document.querySelector('#payment-message');
   const walletFeedback = document.querySelector('#wallet-feedback');
