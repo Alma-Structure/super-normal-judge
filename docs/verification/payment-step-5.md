@@ -16,14 +16,20 @@
 | macOS / Chrome | `always` で成功、`auto` で非表示の記録あり | 支払いハンドラ許可後に `always` で成功 | 許可後の `auto` は比較が必要な場合に実施 |
 | Windows / Chrome | `always` で成功 | `always` で成功、`auto` では非表示 | 採用候補での同時表示と各表示パターン |
 | Windows / Edge | 表示・決済成功 | 表示・決済成功 | 同一画面での同時表示は個別決済の記録からは判定できない |
-| Android / Chrome | 対象外 | 未確認 | Google Pay設定済み実機 |
+| Android / Chrome | 利用不可・対象外 | 表示・決済成功 | Google Payのみ利用可能な実機で確認済み |
 | 上記以外 | 未確認 | 未確認 | 公開時の対応対象に含める環境を決める |
 
 Windows / Edgeの追加検証では、Apple PayとGoogle Payそれぞれで決済に成功し、両件ともSandboxのPaymentIntent ID付きでD1が `completed` になった。[ステップ2のOS・ブラウザ別の結果](payment-step-2.md#osブラウザ別の結果)
 
+Android / Chromeは2026年11月19日（日本時間）に利用者が実機で検証した。
+Apple Payは利用不可で対象外、Google Payのみ利用可能で表示・決済に成功した。
+（時刻省略）に決済が確定し、D1にSandboxのPaymentIntent ID付きの `completed` を確認した。
+一覧の対象OS・ブラウザについて、利用可能なウォレットごとのSandbox決済成功記録が揃った。
+各環境の同時表示や両方利用不可時の実機確認は、個別の決済成功とは分けて扱う。
+
 表の「成功」はウォレット個別の記録。両ボタンが同一画面に出たか、どちらかだけが出たかは別に記録する。採用候補で両方、片方、両方利用不可の表示と、購入不可案内を確認する。利用条件の違いで表示パターンを作る場合はテスト用プロファイルまたは端末を使う。同じJUDGEでウォレットを承認前に閉じ、キャンセル案内と未決済の維持を確認できる。購入不可の場合はアプリのキャンセルで終了する。
 
-- **優先する実機**は、Google Pay設定済みAndroid版Chromeと、両ボタンが出るデスクトップ環境。Apple Payは必要に応じて対応するiPhoneを用意し、Chromeでは支払いハンドラ設定も記録する。
+- Android版ChromeのGoogle Payのみ利用可能な環境は確認済み。追加の表示パターン確認が必要な場合は、両ボタンが出るデスクトップ環境やテスト用プロファイルを使い、Chromeでは支払いハンドラ設定も記録する。
 - [テストサイト](https://sandbox-worker.example.com/)で、端末・OSとブラウザの版、表示されたボタン、ウォレットの起動・承認結果、JUDGE IDを記録する。承認するのはStripe Sandboxの100円表示。運営側で同じJUDGEのStripe決済とD1の `paid_at`・PaymentIntent IDを照合する。既存JUDGEが未確定なら同じJUDGEを照合してから次へ進む。
 - 対象ブラウザでWeb Locksによる排他も確認する。同じオリジンの同じブラウザで2タブから同時に作成を操作し、同一JUDGE・Sessionに合流することを確認する。ロックが使えない場合は作成POSTが送られず案内が出ることを確認する。作成情報の共有とロックがない場合の停止は自動テスト済み。[Web Locksのテスト](../../tests/judge-api.test.mjs)
 
