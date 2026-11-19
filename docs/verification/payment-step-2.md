@@ -1,6 +1,6 @@
 # ステップ2 決済・状態管理の検証記録
 
-対象は `sandbox-worker.example.com`、専用D1、Stripe Sandbox。実機検証は2026年11月16日〜18日（日本時間）。ステップ2の決済画面はD1の `paid` を確認した時点で止まる。判定の自動開始はステップ3で接続する。
+対象は `sandbox-worker.example.com`、専用D1、Stripe Sandbox。実機検証は2026年11月16日〜19日（日本時間）。ステップ2の決済画面はD1の `paid` を確認した時点で止まる。判定の自動開始はステップ3で接続する。
 
 [確定仕様](../specs/payment-judge-lifecycle-v0.1.md) · [テスト環境の接続・検証手順](../../worker/README.md#payment-test-environment)
 
@@ -16,13 +16,15 @@
 | macOS / Chrome | `always` で表示・決済成功 | 支払いハンドラの許可後、`always` で表示・決済成功 |
 | Windows / Chrome | `always` で表示・決済成功 | `always` で表示・決済成功。`auto` へ変更すると表示されなかった |
 | Windows / Edge | 表示・決済成功（追加検証） | 表示・決済成功（追加検証） |
-| Android / Chrome | 対象外 | 未検証 |
+| Android / Chrome | 対象外 | 表示・決済成功（追加検証） |
 
 iPhoneでの追加検証3件は11月17日（日本時間）にD1でSandboxのPaymentIntent ID付きの `paid` を確認した。内訳はiPhone / ChromeのGoogle PayとApple Pay、iPhone / SafariのGoogle Pay。
 
 macOS / SafariのApple Payは11月18日（時刻省略）（日本時間）に決済が確定し、照合時点のD1の状態は `completed` だった。
 
 Windows / Edgeでは11月18日（日本時間）にApple PayとGoogle Payの決済が確定した。両件ともD1にSandboxのPaymentIntent IDが記録され、照合時点の状態は `completed` だった。
+
+Android / ChromeのGoogle Payは11月19日（時刻省略）（日本時間）に決済確定した。D1にSandboxのPaymentIntent IDが記録され、照合時点の状態は `completed` だった。
 
 MacとWindowsのChromeは利用者申告で同じChromeプロファイルを使用した。Mac版Chromeでは支払いハンドラが許可されていなかった。利用者が許可に変更した後、Sandbox決済が成功し、11月17日 （時刻省略）（日本時間）にD1の `paid` を確認した。各ウォレットの成功記録から、同一画面での両ボタン表示までは確認できない。
 
@@ -59,7 +61,6 @@ MacとWindowsのChromeは利用者申告で同じChromeプロファイルを使�
 
 ### ステップ2の追加検証
 
-- Android版ChromeのGoogle Payは、Google Payを設定したAndroid実機で確認する。Google Payの決済からD1の `paid` までの経路は、Mac版・Windows版Chrome、Mac版Safari、iPhone版Chrome・Safariで確認済み。
 - 支払いハンドラを許可したMac版Chromeで、Google Payの `auto` 表示は未検証。本番の表示設定を比較する場合の追加ケースとして扱う。
 
 ### ステップ3 JUDGEライフサイクル
