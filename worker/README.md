@@ -358,3 +358,25 @@ API references: [TypeSafe AI API](https://docs.typesafe.ai/api),
 
 OpenAI references: [Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs),
 [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna).
+
+
+## Privacy erasure for paid JUDGEs
+
+Apply migrations through `0003_privacy_deletion.sql` before deploying this version.
+The operator-only `scripts/privacy-delete.mjs` inspects minimal metadata or atomically
+clears a single JUDGE's content and authentication. It requires an explicit config,
+database UUID, payment mode, Stripe account, JUDGE ID and local/remote selection.
+Erasure also requires the exact `MODE:DATABASE_UUID:JUDGE_UUID` confirmation string.
+Run `node scripts/privacy-delete.mjs --help` with Node.js 24 for argument details.
+No public administrative endpoint is added. Ordinary browser operations cannot invoke it.
+
+Deletion flags are independent of payment/fulfillment status. In-flight AI writes are
+fenced; existing Stripe payment reconciliation remains active without restoring content
+or starting a judgment. Outstanding checkouts can still settle until Stripe resolves
+or expires them; operators must review those cases. Erasure does not refund a charge,
+delete provider-held data or browser history, or erase D1 recovery versions.
+
+Follow the [operator runbook](../docs/operations/privacy-deletion.md) for request
+verification, inspect-before-erase, post-erasure checks, retention and restoration.
+Stage 0003 and this Worker in Sandbox before using the remote erasure command.
+Production deployment and data changes require the agreed approval procedure.

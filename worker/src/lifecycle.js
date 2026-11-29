@@ -16,7 +16,9 @@ export const clearContent = `
   part = NULL, part_description = NULL, intent = NULL, stripe_creation_params = NULL,
   stripe_idempotency_key = NULL, expires_at = NULL, jev_result = NULL, comment = NULL,
   input_assessment = NULL, comment_status = NULL, processing_attempt_id = NULL,
-  processing_started_at = NULL, comment_started_at = NULL, payment_reconcile_after = 0
+  processing_started_at = NULL, comment_started_at = NULL, payment_reconcile_after = 0,
+  deletion_closed_at = CASE WHEN deletion_requested_at IS NOT NULL
+    THEN COALESCE(deletion_closed_at, unixepoch()) ELSE deletion_closed_at END
 `;
 
 const inputFor = row => ({
@@ -25,6 +27,7 @@ const inputFor = row => ({
 });
 
 export function judgmentState(row) {
+  if (row.deletion_requested_at != null) return {};
   if (row.status === 'processing') return { processing_started_at: row.processing_started_at };
   if (row.status !== 'result_ready') return {};
   if (row.comment_status === 'pending') {
@@ -46,6 +49,7 @@ export function judgmentState(row) {
 }
 
 export function judgmentRecovery(db, row, at) {
+  if (row.deletion_requested_at != null) return null;
   const { judge_id: id, status, processing_attempt_id: attempt, comment_started_at: commentAt } = row;
   const stale = status === 'processing' && row.processing_started_at < at - processingStaleAfter;
   if ((stale || ['paid', 'retryable', 'result_ready'].includes(status)) && row.expires_at <= at) {
@@ -58,7 +62,7 @@ export function judgmentRecovery(db, row, at) {
   } else if (stale) {
     return db.prepare(`
       UPDATE judges SET status = 'retryable', processing_attempt_id = NULL, processing_started_at = NULL
-      WHERE judge_id = ? AND status = 'processing' AND processing_attempt_id = ?
+      WHERE judge_id = ? AND status = 'processing' AND deletion_requested_at IS NULL AND processing_attempt_id = ?
         AND processing_started_at < ? AND expires_at > ?
     `).bind(id, attempt, at - processingStaleAfter, at);
   } else if (status === 'result_ready' && row.comment_status === 'pending' && commentAt <= at - commentStaleAfter) {
@@ -82,11 +86,17 @@ async function judge(row, env, startedAt) {
   const db = env.JUDGES_DB;
   const { judge_id: id, processing_attempt_id: attempt } = row;
   const input = inputFor(row);
+  const canSend = async status => {
+    const current = await getJudge(db, id);
+    return current?.deletion_requested_at == null && current?.status === status &&
+      current.processing_attempt_id === attempt && (status !== 'result_ready' || current.comment_status === 'pending');
+  };
   const deadline = startedAt + 27000;
   const jevDeadline = startedAt + 15000;
   let jev, result;
   try {
     if (!env.TYPESAFE_API_KEY || Date.now() >= jevDeadline) throw new Error();
+    if (!await canSend('processing')) return;
     const upstream = await fetchJev(input, env, AbortSignal.timeout(jevDeadline - Date.now()));
     if (!upstream.ok) throw new Error();
     jev = await upstream.json();
@@ -96,7 +106,7 @@ async function judge(row, env, startedAt) {
   } catch {
     await db.prepare(`
       UPDATE judges SET status = 'retryable', processing_attempt_id = NULL, processing_started_at = NULL
-      WHERE judge_id = ? AND status = 'processing' AND processing_attempt_id = ?
+      WHERE judge_id = ? AND status = 'processing' AND deletion_requested_at IS NULL AND processing_attempt_id = ?
     `).bind(id, attempt).run();
     return;
   }
@@ -105,17 +115,18 @@ async function judge(row, env, startedAt) {
   const saved = await db.prepare(`
     UPDATE judges SET status = 'result_ready', jev_result = ?, result_ready_at = ?,
       expires_at = ?, comment_status = 'pending', comment_started_at = ?
-    WHERE judge_id = ? AND status = 'processing' AND processing_attempt_id = ?
+    WHERE judge_id = ? AND status = 'processing' AND deletion_requested_at IS NULL AND processing_attempt_id = ?
       AND expires_at > unixepoch()
     RETURNING judge_id
   `).bind(JSON.stringify(result), at, at + day, at, id, attempt).first();
   if (!saved) return;
 
   // Leave time within the internal deadline for the final D1 update.
+  if (!await canSend('result_ready')) return;
   const timeout = Math.min(10000, deadline - Date.now() - 1000);
   const explanation = timeout > 0 && await generateExplanation(input, jev, env, AbortSignal.timeout(timeout));
   const succeeded = explanation?.status === 'completed' && Date.now() < deadline;
-  const pending = `WHERE judge_id = ? AND status = 'result_ready' AND comment_status = 'pending'
+  const pending = `WHERE judge_id = ? AND status = 'result_ready' AND deletion_requested_at IS NULL AND comment_status = 'pending'
     AND processing_attempt_id = ? AND comment_started_at = ?`;
   if (succeeded) {
     const commented = await db.prepare(`
@@ -129,7 +140,7 @@ async function judge(row, env, startedAt) {
 }
 
 export async function startJudgment(env, ctx, row, expected) {
-  if (row.status !== expected) return { row, started: false };
+  if (row.deletion_requested_at != null || row.status !== expected) return { row, started: false };
   if (typeof ctx?.waitUntil !== 'function') throw new Error('Background execution unavailable');
 
   const startedAt = Date.now();
@@ -137,7 +148,7 @@ export async function startJudgment(env, ctx, row, expected) {
   const db = env.JUDGES_DB;
   const attempt = await db.prepare(`
     UPDATE judges SET status = 'processing', processing_attempt_id = ?, processing_started_at = ?
-    WHERE judge_id = ? AND status = ? AND expires_at > unixepoch()
+    WHERE judge_id = ? AND status = ? AND deletion_requested_at IS NULL AND expires_at > unixepoch()
     RETURNING *
   `).bind(crypto.randomUUID(), at, row.judge_id, expected).first();
   if (!attempt) return { row: await refreshJudgment(db, await getJudge(db, row.judge_id)), started: false };
@@ -148,11 +159,11 @@ export async function startJudgment(env, ctx, row, expected) {
 }
 
 export async function completeJudgment(db, row, retryHash) {
-  if (row.status !== 'result_ready' || !['succeeded', 'failed'].includes(row.comment_status)) return row;
+  if (row.deletion_requested_at != null || row.status !== 'result_ready' || !['succeeded', 'failed'].includes(row.comment_status)) return row;
   const at = now();
   return await db.prepare(`
     UPDATE judges SET status = 'completed', completed_at = ?, complete_retry_token_hash = ?, ${clearContent}
-    WHERE judge_id = ? AND status = 'result_ready' AND comment_status IN ('succeeded', 'failed')
+    WHERE judge_id = ? AND status = 'result_ready' AND deletion_requested_at IS NULL AND comment_status IN ('succeeded', 'failed')
       AND expires_at > unixepoch()
     RETURNING *
   `).bind(at, retryHash, row.judge_id).first() ?? refreshJudgment(db, await getJudge(db, row.judge_id));

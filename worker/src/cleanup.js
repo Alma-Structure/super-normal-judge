@@ -11,18 +11,18 @@ export async function cleanupJudges(env) {
 
   // Keep the scheduled run within the D1 query budget even when every batch is full.
   const recoveryLimit = 7;
-  const recoveryFields = 'judge_id, status, expires_at, processing_attempt_id, processing_started_at, comment_status, comment_started_at';
+  const recoveryFields = 'deletion_requested_at, judge_id, status, expires_at, processing_attempt_id, processing_started_at, comment_status, comment_started_at';
   const recoveryCandidates = await db.batch([
     db.prepare(`
-      SELECT ${recoveryFields} FROM judges WHERE ${stripeFilter} AND status IN ('paid', 'retryable', 'result_ready') AND expires_at <= ?
+      SELECT ${recoveryFields} FROM judges WHERE ${stripeFilter} AND deletion_requested_at IS NULL AND status IN ('paid', 'retryable', 'result_ready') AND expires_at <= ?
       ORDER BY status, expires_at LIMIT ?
     `).bind(...stripeScope, at, recoveryLimit),
     db.prepare(`
-      SELECT ${recoveryFields} FROM judges WHERE ${stripeFilter} AND status = 'processing' AND processing_started_at < ?
+      SELECT ${recoveryFields} FROM judges WHERE ${stripeFilter} AND deletion_requested_at IS NULL AND status = 'processing' AND processing_started_at < ?
       ORDER BY processing_started_at LIMIT ?
     `).bind(...stripeScope, at - processingStaleAfter, recoveryLimit),
     db.prepare(`
-      SELECT ${recoveryFields} FROM judges WHERE ${stripeFilter} AND status = 'result_ready' AND comment_status = 'pending'
+      SELECT ${recoveryFields} FROM judges WHERE ${stripeFilter} AND deletion_requested_at IS NULL AND status = 'result_ready' AND comment_status = 'pending'
         AND comment_started_at <= ? AND expires_at > ?
       ORDER BY comment_started_at LIMIT ?
     `).bind(...stripeScope, at - commentStaleAfter, at, recoveryLimit)
@@ -36,10 +36,19 @@ export async function cleanupJudges(env) {
   await db.batch([
     db.prepare(`
       UPDATE judges SET complete_retry_token_hash = NULL WHERE judge_id IN (
-        SELECT judge_id FROM judges WHERE ${stripeFilter} AND status = 'completed' AND complete_retry_token_hash IS NOT NULL
+        SELECT judge_id FROM judges WHERE ${stripeFilter} AND deletion_requested_at IS NULL AND status = 'completed' AND complete_retry_token_hash IS NOT NULL
           AND completed_at <= ? ORDER BY completed_at LIMIT 100
       )
     `).bind(...stripeScope, at - day),
+    db.prepare(`
+      DELETE FROM judges WHERE judge_id IN (
+        SELECT judge_id FROM judges WHERE ${stripeFilter} AND deletion_closed_at IS NOT NULL
+          AND status != 'pending_payment'
+          AND deletion_closed_at <= unixepoch(?, 'unixepoch', '-2 years')
+          AND unixepoch(deletion_closed_at, 'unixepoch', '+2 years') <= ?
+        ORDER BY deletion_closed_at LIMIT 100
+      )
+    `).bind(...stripeScope, at, at),
     ...retention.map(([status, column]) => db.prepare(`
       DELETE FROM judges WHERE judge_id IN (
         SELECT judge_id FROM judges WHERE ${stripeFilter} AND status = ? AND ${column} <= unixepoch(?, 'unixepoch', '-2 years')

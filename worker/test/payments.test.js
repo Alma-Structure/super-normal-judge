@@ -7,7 +7,7 @@ import worker from '../src/index.js';
 
 function fixture(t) {
   const db = new DatabaseSync(':memory:');
-  for (const migration of ['0001_judges.sql', '0002_payment_reconciliation.sql']) {
+  for (const migration of ['0001_judges.sql', '0002_payment_reconciliation.sql', '0003_privacy_deletion.sql']) {
     db.exec(readFileSync(new URL(`../migrations/${migration}`, import.meta.url), 'utf8'));
   }
   t.after(() => db.close());
@@ -64,6 +64,7 @@ function fixture(t) {
         mode: 'payment', ui_mode: 'elements', livemode: env.PAYMENT_MODE === 'live', status: 'open',
         payment_status: 'unpaid', payment_intent: null, client_secret: 'checkout_secret'
       };
+      if (stripe.onCreate) await stripe.onCreate();
       if (stripe.loseCreationResponse) {
         stripe.loseCreationResponse = false;
         throw new Error('connection lost');
@@ -634,4 +635,148 @@ test('pausing purchases blocks new JUDGE rows and preserves recovery of existing
   env.PAYMENT_PURCHASES_PAUSED = 'false';
   stripe.session = null;
   assert.equal((await call('/api/judges', { body: newInput })).status, 200);
+});
+
+// Privacy erasure uses the exact operator SQL against the migrated D1 schema.
+async function eraseFixture(db, env, id) {
+  const { privacyScope, privacyErasure } = await import('../src/privacy.js');
+  db.exec(privacyErasure(privacyScope({ judgeId: id, mode: env.PAYMENT_MODE, account: env.STRIPE_ACCOUNT_ID })));
+}
+
+test('privacy erasure fences paid, retryable, result-ready and terminal records without claiming fulfillment', async t => {
+  for (const status of ['paid', 'retryable', 'result_ready', 'completed', 'expired', 'canceled']) {
+    await t.test(status, async t => {
+      const { db, env, create, call, input, cron, stripe } = fixture(t);
+      const id = (await create()).data.judge_id;
+      const at = Math.floor(Date.now() / 1000);
+      db.prepare(`UPDATE judges SET status = ?, paid_at = ?, stripe_payment_intent_id = 'pi_existing',
+        jev_result = '{}', comment = 'private', input_assessment = '{}', comment_status = 'succeeded',
+        completed_at = ?, expired_at = ?, canceled_at = ?, complete_retry_token_hash = 'private' WHERE judge_id = ?`)
+        .run(status, at, status === 'completed' ? at : null, status === 'expired' ? at : null,
+          status === 'canceled' ? at : null, id);
+      await eraseFixture(db, env, id);
+      let row = db.prepare('SELECT * FROM judges').get();
+      assert.equal(row.status, status);
+      for (const key of ['vehicle', 'usage', 'part', 'part_description', 'intent', 'jev_result', 'comment',
+        'input_assessment', 'request_id', 'resume_token_hash', 'complete_retry_token_hash',
+        'processing_attempt_id', 'stripe_creation_params', 'stripe_idempotency_key', 'expires_at']) assert.equal(row[key], null, key);
+      assert.equal(row.stripe_payment_intent_id, 'pi_existing');
+      assert.ok(row.request_id_hmac && row.content_deleted_at && row.deletion_closed_at);
+      const original = { ...row };
+      await eraseFixture(db, env, id);
+      assert.deepEqual({ ...db.prepare('SELECT * FROM judges').get() }, original);
+      assert.equal((await call(`/api/judges/${id}`, { method: 'GET' })).status, 404);
+      for (const action of ['run', 'complete', 'cancel', 'payment/verify']) {
+        assert.equal((await call(`/api/judges/${id}/${action}`, { body: { expected_status: 'paid' } })).status, 404);
+      }
+      assert.equal((await call('/api/judges', { body: input })).data.code, 'creation_already_terminated');
+      await cron();
+      row = db.prepare('SELECT * FROM judges').get();
+      assert.equal(row.status, status);
+      assert.equal(row.vehicle, null);
+      assert.equal(stripe.creation.length, 1);
+      // Both retention checks must pass; deletion does not extend existing terminal dates.
+      db.prepare("UPDATE judges SET deletion_closed_at = unixepoch('now', '-2 years', '-1 day'), completed_at = CASE WHEN completed_at IS NULL THEN NULL ELSE unixepoch('now', '-2 years', '-1 day') END").run();
+      await cron();
+      assert.equal(db.prepare('SELECT count(*) AS n FROM judges').get().n, 0);
+    });
+  }
+});
+
+test('privacy erasure preserves pending Stripe reconciliation, including missing Session IDs and payment races', async t => {
+  for (const scenario of ['unpaid', 'paid', 'pay_on_expire', 'webhook', 'unknown', 'missing', 'missing_paid']) {
+    await t.test(scenario, async t => {
+      const { db, env, create, cron, stripe, sendWebhook } = fixture(t);
+      if (scenario.startsWith('missing')) stripe.loseCreationResponse = true;
+      await create();
+      const id = db.prepare('SELECT judge_id FROM judges').get().judge_id;
+      await eraseFixture(db, env, id);
+      assert.equal(db.prepare('SELECT content_deleted_at FROM judges').get().content_deleted_at > 0, true);
+      if (['paid', 'webhook', 'missing_paid'].includes(scenario)) Object.assign(stripe.session,
+        { payment_status: 'paid', status: 'complete', payment_intent: 'pi_privacy' });
+      if (scenario === 'pay_on_expire') stripe.payOnExpire = true;
+      if (scenario === 'unknown') stripe.session.payment_intent = { status: 'processing' };
+      if (scenario === 'missing_paid') stripe.listPage = () => Response.json({ data: [stripe.session], has_more: false });
+      if (scenario === 'webhook') assert.equal((await sendWebhook()).status, 200);
+      await cron();
+      const row = db.prepare('SELECT * FROM judges').get();
+      assert.equal(row.vehicle, null);
+      assert.equal(row.resume_token_hash, null);
+      assert.equal(stripe.creation.length, 1);
+      if (['unknown', 'missing'].includes(scenario)) {
+        assert.equal(row.status, 'pending_payment');
+        assert.equal(row.deletion_closed_at, null);
+        assert.equal(row.stripe_creation_params, null);
+      } else {
+        assert.equal(row.status, ['paid', 'webhook', 'missing_paid', 'pay_on_expire'].includes(scenario) ? 'paid' : 'expired');
+        assert.ok(row.deletion_closed_at);
+        assert.equal(row.stripe_creation_params, null);
+        assert.equal(row.expires_at, null);
+        if (row.status === 'paid') assert.ok(row.stripe_payment_intent_id);
+        assert.equal((await sendWebhook()).status, 200);
+      }
+    });
+  }
+});
+
+test('privacy erasure discards delayed Jev/OpenAI responses and never starts the next AI call', async t => {
+  for (const stage of ['before_jev', 'jev', 'openai']) {
+    await t.test(stage, async t => {
+      const { db, env, create, call, background } = fixture(t);
+      env.TYPESAFE_API_KEY = 'jev_test';
+      env.OPENAI_API_KEY = 'openai_test';
+      const id = (await create()).data.judge_id;
+      db.prepare("UPDATE judges SET status = 'paid', paid_at = unixepoch(), expires_at = unixepoch() + 86400").run();
+      let release, received;
+      const inFlight = new Promise(resolve => { received = resolve; });
+      const held = new Promise(resolve => { release = resolve; });
+      const aiCalls = [];
+      t.mock.method(globalThis, 'fetch', async url => {
+        const api = new URL(url).pathname;
+        aiCalls.push(api);
+        if ((stage === 'jev' && api === '/v1/systemone') || (stage === 'openai' && api === '/v1/responses')) {
+          received();
+          await held;
+        }
+        return api === '/v1/systemone' ? Response.json({ answers }) : Response.json({
+          output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify({
+            comment: 'private', input_assessment: { has_caution: false, note: '' }
+          }) }] }]
+        });
+      });
+      if (stage === 'before_jev') await eraseFixture(db, env, id);
+      await call(`/api/judges/${id}/run`, { body: { expected_status: 'paid' } });
+      if (stage !== 'before_jev') {
+        await inFlight;
+        await eraseFixture(db, env, id);
+        release();
+      }
+      await Promise.all(background);
+      const row = db.prepare('SELECT * FROM judges').get();
+      assert.equal(row.jev_result, null);
+      assert.equal(row.comment, null);
+      assert.equal(row.processing_attempt_id, null);
+      assert.equal(aiCalls.length, stage === 'before_jev' ? 0 : stage === 'jev' ? 1 : 2);
+      assert.equal((await call(`/api/judges/${id}`, { method: 'GET' })).status, 404);
+    });
+  }
+});
+
+
+test('privacy erasure during in-flight checkout creation never returns a checkout secret or creates a replacement', async t => {
+  const { db, env, stripe, create, cron, input, call } = fixture(t);
+  stripe.onCreate = async () => {
+    const id = db.prepare('SELECT judge_id FROM judges').get().judge_id;
+    await eraseFixture(db, env, id);
+  };
+  const response = await create();
+  assert.equal(response.data.code, 'creation_already_terminated');
+  assert.equal(response.data.checkout, undefined);
+  await cron();
+  const row = db.prepare('SELECT * FROM judges').get();
+  assert.equal(row.status, 'expired');
+  assert.ok(row.deletion_closed_at);
+  assert.equal(row.vehicle, null);
+  assert.equal((await call('/api/judges', { body: input })).data.code, 'creation_already_terminated');
+  assert.equal(stripe.creation.length, 1);
 });

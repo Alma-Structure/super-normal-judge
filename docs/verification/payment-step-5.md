@@ -105,7 +105,7 @@ OpenAI Platformの組織設定で `Share inputs and outputs with OpenAI` が `Di
 Sandboxでは実装コミット `e424037` をデプロイし、停止前に未決済JUDGEを作成した。停止中のWorkerバージョン `00000000-0000-4000-8000-00000000000a` では、新規作成が HTTP 503 (`purchases_paused`) になり、作成済みの同一JUDGEは決済画面を再開し、未決済の確認とキャンセルができた。停止解除後のバージョン `00000000-0000-4000-8000-00000000000b` では、停止中に拒否された作成要求の再送が HTTP 200 で成功した。検証用JUDGEは2件とも未決済のままキャンセルし、新規購入を受け付ける状態に戻した。
 
 1. **設定変更の承認対象**は公開HTTPSホストとCloudflareアカウント、対象Worker・専用本番D1、現行URLの扱い、Stripe liveアカウント、Webhook送信先。Stripeは対象ホストをPayment method domainsに登録し、両ウォレットを個別に確認する。StripeのアカウントID、APIバージョン、live publishable keyとlive secret keyの対応を確認する。
-2. 本番デプロイ前に対象指定でdry-runし、Worker名とD1名・UUID、`JUDGES_DB`、各レート制限、HTTPSルート、15分間隔のCron、アセットを確認する。承認後に対象D1に `0001`・`0002` を順に適用し、保留なしを確認する。Stripeキー、Webhook署名鍵、JUDGE作成用HMAC鍵、Jev/OpenAIキーはWorker Secretsに入れる。SandboxとはWorker、D1、Stripe鍵と署名鍵を分ける。
+2. 本番デプロイ前に対象指定でdry-runし、Worker名とD1名・UUID、`JUDGES_DB`、各レート制限、HTTPSルート、15分間隔のCron、アセットを確認する。承認後に対象D1に `0001`〜`0003` を順に適用し、保留なしを確認する。Stripeキー、Webhook署名鍵、JUDGE作成用HMAC鍵、Jev/OpenAIキーはWorker Secretsに入れる。SandboxとはWorker、D1、Stripe鍵と署名鍵を分ける。
 3. 公開前の制限下で有料版を検証する。Stripe Workbenchに本番用のsnapshot `checkout.session.completed` を `https://<公開ホスト>/api/stripe/webhook` へ設定する。Access例外が必要ならそのパスに絞り、他の保護対象が引き続き保護されることを確認する。TLS、Webhookのリダイレクトなし、署名なしのPOSTの400、旧 `POST /api/judge` の404、決済設定の有効化、Cronの起動と処理結果を確認する。旧公開URL・workers.dev・別名でも、公開切替後に旧無料APIへ到達できないようにする。同一オリジンへの切替を選ぶ場合はブラウザのHISTORYを維持できる。別ホストに移す場合は旧履歴へ自動でアクセスできない旨を案内する。
 4. **本番決済の個別承認対象**はホスト、実機のOS・ブラウザとウォレット、1件あたり100円、実施件数、試験取引の返金要否。承認後に、表示・承認、Workbenchの署名付き配信HTTP 200、対応するD1の `paid_at` とPaymentIntent、判定自動開始、RESULT、HISTORY、`completed` を照合する。Webhook単独経路を確認する試験は `payment/verify` を遮断して別に実施する場合の件数に含める。
 5. 確認後に公開。障害時は新規購入を止め、既存JUDGEの再開・Webhook・Cronを維持する。決済が入った後に旧無料版をそのまま戻すと有料JUDGEを処理できなくなるため、切替前に停止方法と復旧先のバージョンを決める。
@@ -119,3 +119,19 @@ Sandboxでは実装コミット `e424037` をデプロイし、停止前に未�
 - 単純な鍵差し替えでは旧HMACが照合できず、同じ要求でJUDGEやSessionを再作成し得る。終端の生 `request_id` は削除済みのため、旧ハッシュを新鍵で一括再計算できない。新鍵バージョンを使う前に、保持期間内の旧鍵照合と、旧・新バージョン間で新規作成を競合させない移行を実装する。既存要求の再送・終端の再作成拒否・並行作成・既存決済の復旧をSandboxで検証し、切替後に新規作成を再開する。旧鍵を隔離下で照合に使えるかはインシデント対応で判断する。使えない場合は、既存要求の二重作成を防ぐ代替手順が確立するまで新規作成を停止する。
 
 [確定仕様 §6](../specs/payment-judge-lifecycle-v0.1.md#6-judge-creation-idempotency)
+
+
+## 削除請求対応のローカル実装（2026-11-29）
+
+既存 `judges` へ削除状態の3列を追加し、管理者用の確認・内容消去CLIを実装した。
+入力・結果・認証情報を消去し、再開・再作成と遅延AI応答の保存を拒否する。
+決済照合は継続し、決済・提供状況を削除のために完了済み等へ変更しない。
+外部AI照会用の別テーブルは追加していない。
+
+状態別消去、冪等な再実行、認証・再作成拒否、保持期限、未決済・Session欠落・
+決済と失効の競合・Webhook、遅延AI応答、Session作成中の削除をローカル自動テストで確認する。
+Node.js v24.22.3でWorkerの55テストとフロントエンドの20テストが成功した。
+Wranglerの隔離ローカルD1でもマイグレーション適用とCLIによる確認・消去に成功し、
+内容・認証情報が消去されたことを確認した。
+[操作手順と制約](../operations/privacy-deletion.md)を参照。
+Sandboxの実D1・Stripeでの運用確認、本番設定・バックアップ復元手順の実証は未実施。

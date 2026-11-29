@@ -45,6 +45,7 @@ async function rateLimit(limiter, key) {
 }
 
 function state(row) {
+  if (row.deletion_requested_at != null) return { judge_id: row.judge_id, code: 'judge_unavailable' };
   const result = { judge_id: row.judge_id, status: row.status };
   if (row.status === 'pending_payment') {
     result.expires_at = row.expires_at;
@@ -108,7 +109,7 @@ function checkSession(row, session) {
   return sessionMatchesMode(session?.id, row.stripe_livemode) &&
     (!row.stripe_session_id || row.stripe_session_id === session.id) &&
     session.client_reference_id === row.judge_id && session.livemode === Boolean(row.stripe_livemode) &&
-    session.mode === 'payment' && session.ui_mode === params.get('ui_mode') &&
+    session.mode === 'payment' && session.ui_mode === (row.deletion_requested_at != null ? 'elements' : params.get('ui_mode')) &&
     session.amount_total === 100 && session.currency === 'jpy' &&
     session.expires_at === row.created_at + 45 * minute;
 }
@@ -138,12 +139,17 @@ async function bindSession(db, row, id) {
 async function applyPayment(db, row, session) {
   const paidAt = now();
   await db.prepare(`
-    UPDATE judges SET status = 'paid', paid_at = ?, expires_at = ?,
-      stripe_session_id = ?, stripe_payment_intent_id = ?, payment_reconcile_after = 0
+    UPDATE judges SET status = 'paid', paid_at = ?,
+      stripe_session_id = ?, stripe_payment_intent_id = ?, payment_reconcile_after = 0,
+      deletion_closed_at = CASE WHEN deletion_requested_at IS NOT NULL
+        THEN COALESCE(deletion_closed_at, ?) ELSE deletion_closed_at END,
+      stripe_creation_params = CASE WHEN deletion_requested_at IS NOT NULL THEN NULL ELSE stripe_creation_params END,
+      stripe_idempotency_key = CASE WHEN deletion_requested_at IS NOT NULL THEN NULL ELSE stripe_idempotency_key END,
+      expires_at = CASE WHEN deletion_requested_at IS NOT NULL THEN NULL ELSE ? END
     WHERE judge_id = ? AND status = 'pending_payment'
       AND (stripe_session_id IS NULL OR stripe_session_id = ?)
-  `).bind(paidAt, paidAt + day, session.id,
-    typeof session.payment_intent === 'string' ? session.payment_intent : session.payment_intent?.id ?? null,
+  `).bind(paidAt, session.id,
+    typeof session.payment_intent === 'string' ? session.payment_intent : session.payment_intent?.id ?? null, paidAt, paidAt + day,
     row.judge_id, session.id).run();
   return getJudge(db, row.judge_id);
 }
@@ -229,7 +235,8 @@ async function reconcileExpiredPayment(env, candidate, at) {
     await applyPayment(db, current, session);
   } else if (session.status === 'expired' && session.payment_status === 'unpaid') {
     await db.prepare(`
-      UPDATE judges SET status = 'expired', expired_at = ?, expired_reason = 'pending_payment_timeout',
+      UPDATE judges SET status = 'expired', expired_at = ?, expired_reason = CASE WHEN deletion_requested_at IS NOT NULL
+        THEN 'privacy_request_unpaid' ELSE 'pending_payment_timeout' END,
         ${clearContent}
       WHERE judge_id = ? AND status = 'pending_payment' AND stripe_session_id = ? AND expires_at <= ?
     `).bind(now(), row.judge_id, session.id, at).run();
@@ -295,7 +302,7 @@ async function create(request, env) {
   `).bind(requestHash).first();
   if (!row && purchasesPaused) return error('purchases_paused', 503);
   if (!rowMatchesStripe(env, row)) return error('payment_unavailable', 503);
-  if (terminal.has(row.status)) return error('creation_already_terminated', 409);
+  if (row.deletion_requested_at != null || terminal.has(row.status)) return error('creation_already_terminated', 409);
   if (!sameHash(hash, row.resume_token_hash) || fields.some(field =>
     input[field] !== row[field === 'partDescription' ? 'part_description' : field])) {
     return error('creation_conflict', 409);
@@ -313,6 +320,7 @@ async function create(request, env) {
   } else {
     const account = await stripe(env, 'account', { version: row.stripe_api_version });
     if (account.id !== row.stripe_account_id) return reconcile(row);
+    if ((await getJudge(db, row.judge_id)).deletion_requested_at != null) return error('creation_already_terminated', 409);
     if (now() >= row.created_at + 14 * minute) return reconcile(row);
     try {
       session = await stripe(env, 'checkout/sessions', {
@@ -330,7 +338,7 @@ async function create(request, env) {
   } else {
     row = await bindSession(db, row, session.id);
   }
-  if (terminal.has(row.status)) return error('creation_already_terminated', 409);
+  if (row.deletion_requested_at != null || terminal.has(row.status)) return error('creation_already_terminated', 409);
   if (row.stripe_session_id !== session.id) return reconcile(row);
   if (row.status !== 'pending_payment' || now() >= row.expires_at) {
     row = await refreshJudgment(db, row);
@@ -350,6 +358,7 @@ async function paymentAction(env, row, action) {
   if (session.payment_status === 'paid') return response(state(await applyPayment(env.JUDGES_DB, row, session)));
   if (action === 'payment/verify') {
     const current = await getJudge(env.JUDGES_DB, row.judge_id);
+    if (current.deletion_requested_at != null) return error('judge_unavailable', 404);
     const view = state(current);
     if (view.payment_state === 'checkout_available' && isOpenUnpaid(session)) {
       return response({ ...view, payment_confirmation: 'unpaid' });
@@ -443,7 +452,7 @@ export async function handlePayment(request, env, pathname, ctx) {
     const canReplayCompletion = current => retryHash && current?.status === 'completed' &&
       current.completed_at + day > now() && sameHash(retryHash, current.complete_retry_token_hash);
 
-    if (!rowMatchesStripe(env, row) ||
+    if (!rowMatchesStripe(env, row) || row.deletion_requested_at != null ||
         (!sameHash(await tokenHash(token), row.resume_token_hash) && !canReplayCompletion(row))) {
       return error('judge_unavailable', 404);
     }
@@ -451,6 +460,7 @@ export async function handlePayment(request, env, pathname, ctx) {
     const limited = await rateLimit(limiter, `judge:${id}:${action ?? 'status'}`);
     if (limited) return limited;
     row = await refreshJudgment(db, row);
+    if (row.deletion_requested_at != null) return error('judge_unavailable', 404);
     if (action === 'run') {
       const body = await request.json().catch(() => null);
       if (!['paid', 'retryable'].includes(body?.expected_status)) return error('invalid_expected_status', 400);
