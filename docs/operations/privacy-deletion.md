@@ -118,4 +118,7 @@ node scripts/privacy-delete.mjs erase \
 SQLiteを用いた自動テストで状態別消去、再実行、認証拒否、再作成拒否、2年後削除、
 未決済・Session ID欠落・支払いとの競合・Webhook、遅延Jev/OpenAI応答を検証する。
 隔離したWranglerローカルD1でもマイグレーションと管理者コマンドを確認する。
-Sandboxの実D1・Stripeでの運用確認、本番のバックアップ設定確認・復元手順の実証は別途残る。
+2026-11-29にSandboxの実D1で未決済JUDGEの確認・消去・認証拒否・再作成拒否・冪等性と、
+Stripe照合による未決済失効、通常の作成・キャンセルを確認した。
+[検証記録](../verification/payment-step-5.md#sandbox実環境確認2026-11-29)を参照。
+支払済み・実AI処理中のSandbox確認、本番のバックアップ設定確認・復元手順の実証は別途残る。
