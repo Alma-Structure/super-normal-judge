@@ -304,37 +304,23 @@ Leave the variable unset for the production build. The rule sends
 The rule controls search indexing and link following, while the URLs remain
 accessible to visitors.
 
-## Direct deployment to workers.dev
+## Deployment targets
 
-This procedure deploys the legacy free Worker using the default Wrangler
-configuration. For paid Sandbox deployment, use the private deployment
-checkout's `deploy-sandbox.sh` described in the Sandbox instructions above.
-For the paid production rollout, follow the
-[production preparation checklist](../docs/verification/payment-step-5.md#本番接続と公開順).
+The former free Worker was retired on 2026-11-30. The default configuration
+is for local development and dry runs only: it has no Worker name or Cron,
+and disables workers.dev and preview URLs. Its build requires the local-only
+wrapper used by `npm run dev` and `npm run check`; a direct default Wrangler
+deployment fails at build time. `npm run deploy` also deliberately fails
+to prevent accidental recreation of the former deployment.
 
-From this directory, authenticate and verify the account before deploying:
+Use the private deployment checkout's `deploy-sandbox.sh` for Sandbox.
+Production uses a separate private configuration, dedicated D1 and Secrets.
+The private `deploy-production-preparation.sh` deploys only the closed preparation
+configuration: no routes, workers.dev, preview URLs or Cron; purchases and both
+AI providers paused. Production credentials and public access are separate steps.
+See the [production checklist](../docs/verification/payment-step-5.md#本番接続と公開順).
 
-```sh
-npx wrangler login
-npx wrangler whoami
-npm run deploy -- --secrets-file .dev.vars
-```
-
-The first deployment explicitly uploads `TYPESAFE_API_KEY` and `OPENAI_API_KEY`
-from the ignored `.dev.vars` as encrypted Worker Secrets, not ordinary `vars`
-or public assets. Keep only these intended keys in that file. Never print its
-contents or put secret values in command arguments. The file itself is not served.
-Subsequent code-only deployments use `npm run deploy`; existing Secrets are
-preserved. For a deliberate key update, use `npx wrangler secret put TYPESAFE_API_KEY`
-or `npx wrangler secret put OPENAI_API_KEY` and enter the value at the hidden prompt.
-`npx wrangler secret list` lists names, not values.
-
-The configured Worker name is `super-normal-judge-worker`. `workers_dev: true`
-enables its workers.dev address; version preview URLs are disabled. No custom
-domains, DNS records, remote Git repository, Git integration or CI/CD are needed.
-Use the exact HTTPS URL printed by Wrangler to open the deployed app.
-
-Current deployment: [worker.example.com](https://worker.example.com/).
+The following verification notes describe the retired free deployment.
 
 ### Phase 3.5 verification (2026-10-05)
 

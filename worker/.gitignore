@@ -7,3 +7,4 @@ dist/
 .env.*
 *.log
 wrangler.payment-test.local.jsonc
+wrangler.production.local.jsonc

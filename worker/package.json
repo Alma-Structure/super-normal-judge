@@ -3,13 +3,17 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "test": "node --test",
     "test:rate-limit": "node ../scripts/build-assets.mjs && node checks/rate-limit.mjs",
-    "dev": "wrangler dev --local --ip 127.0.0.1",
-    "check": "wrangler deploy --dry-run",
-    "deploy": "wrangler deploy"
+    "dev": "node ../scripts/local-worker.mjs dev",
+    "check": "node ../scripts/local-worker.mjs check",
+    "deploy": "node -e \"console.error('Default deployment is disabled. Use the private environment deployment script.'); process.exit(1)\""
   },
-  "devDependencies": { "wrangler": "^4.0.0" }
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
 }
