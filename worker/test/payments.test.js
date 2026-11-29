@@ -780,3 +780,71 @@ test('privacy erasure during in-flight checkout creation never returns a checkou
   assert.equal((await call('/api/judges', { body: input })).data.code, 'creation_already_terminated');
   assert.equal(stripe.creation.length, 1);
 });
+
+
+test('pausing TypeSafe stops all AI requests, preserves the payment and resumes the same JUDGE on explicit retry', async t => {
+  const f = fixture(t);
+  const { db, env, call, background, stripe } = f;
+  const base = await pay(f);
+  const before = db.prepare('SELECT * FROM judges').get();
+  env.TYPESAFE_API_KEY = 'jev_test';
+  env.OPENAI_API_KEY = 'openai_test';
+  env.TYPESAFE_REQUESTS_PAUSED = 'true';
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async url => {
+    calls.push(new URL(url).pathname);
+    if (new URL(url).pathname === '/v1/systemone') return Response.json({ answers });
+    assert.equal(new URL(url).pathname, '/v1/responses');
+    return Response.json({ status: 'completed', output: [{ type: 'message', role: 'assistant',
+      content: [{ type: 'output_text', text: JSON.stringify({ comment: 'test comment', input_assessment: { has_caution: false, note: '' } }) }] }] });
+  });
+  assert.equal((await call(base + '/run', { body: { expected_status: 'paid' } })).status, 202);
+  await Promise.all(background);
+  assert.deepEqual(calls, []);
+  const paused = db.prepare('SELECT * FROM judges').get();
+  assert.equal(paused.status, 'retryable');
+  assert.equal(paused.paid_at, before.paid_at);
+  assert.equal(paused.expires_at, before.expires_at);
+  assert.equal(paused.stripe_payment_intent_id, before.stripe_payment_intent_id);
+  assert.equal(paused.vehicle, before.vehicle);
+  assert.equal((await call(base, { method: 'GET' })).data.status, 'retryable');
+  assert.equal((await call(base + '/run', { body: { expected_status: 'paid' } })).data.status, 'retryable');
+  assert.deepEqual(calls, []);
+  env.TYPESAFE_REQUESTS_PAUSED = 'false';
+  assert.equal((await call(base + '/run', { body: { expected_status: 'retryable' } })).status, 202);
+  await Promise.all(background);
+  assert.deepEqual(calls, ['/v1/systemone', '/v1/responses']);
+  const result = (await call(base, { method: 'GET' })).data;
+  assert.equal(result.status, 'result_ready');
+  assert.equal(result.comment_status, 'succeeded');
+  assert.equal(result.judge_id, before.judge_id);
+  assert.equal(stripe.creation.length, 1);
+});
+
+test('pausing OpenAI skips comments but preserves delivery; clearing the switch restores future calls', async t => {
+  for (const paused of [true, false]) {
+    await t.test(String(paused), async t => {
+      const f = fixture(t);
+      const { env, call, background } = f;
+      const base = await pay(f, true);
+      env.TYPESAFE_API_KEY = 'jev_test';
+      env.OPENAI_API_KEY = 'openai_test';
+      if (paused) env.OPENAI_REQUESTS_PAUSED = 'true';
+      const calls = [];
+      t.mock.method(globalThis, 'fetch', async url => {
+        calls.push(new URL(url).pathname);
+        return new URL(url).pathname === '/v1/systemone' ? Response.json({ answers }) : Response.json({ status: 'completed',
+          output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: JSON.stringify({
+            comment: 'test comment', input_assessment: { has_caution: false, note: '' }
+          }) }] }] });
+      });
+      await call(base + '/run', { body: { expected_status: 'paid' } });
+      await Promise.all(background);
+      const result = (await call(base, { method: 'GET' })).data;
+      assert.equal(result.status, 'result_ready');
+      assert.equal(result.comment_status, paused ? 'failed' : 'succeeded');
+      assert.deepEqual(calls, paused ? ['/v1/systemone'] : ['/v1/systemone', '/v1/responses']);
+      assert.equal((await call(base + '/complete')).data.status, 'completed');
+    });
+  }
+});

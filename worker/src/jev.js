@@ -5,6 +5,7 @@ export function buildState(input) {
 }
 
 export function fetchJev(input, env, signal) {
+  if (env.TYPESAFE_REQUESTS_PAUSED === 'true') throw new Error('Judgment requests paused');
   return fetch('https://api.typesafe.ai/v1/systemone', {
     method: 'POST',
     headers: {

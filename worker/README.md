@@ -21,6 +21,26 @@ can still resume checkout and continue through payment and fulfillment.
 Set the variable to `"false"` or remove it and deploy to resume new purchases.
 Keep Worker Secrets and the D1 binding intact across these configuration changes.
 
+## Pausing external AI requests
+
+Set `TYPESAFE_REQUESTS_PAUSED` or `OPENAI_REQUESTS_PAUSED` to the string `"true"`
+to stop new requests to that provider without deleting API keys. Set the value
+explicitly to `"false"` to resume. Deploy with the correct environment config
+and `--keep-vars`; check explicit config and CLI overrides before each deploy.
+
+Pausing TypeSafe makes paid execution retryable, preserving the input and payment.
+It should normally be paired with `PAYMENT_PURCHASES_PAUSED="true"` to avoid new
+purchases while judgments cannot be fulfilled. Existing checkouts can still settle.
+Pausing OpenAI skips optional comments and preserves a successful Jev result.
+Use RETRY JUDGE for the same paid JUDGE after resuming; no extra charge is needed.
+Pausing does not extend deadlines, refund charges or regenerate completed comments.
+
+Stripe verification, signed webhooks, status and Cron remain enabled. These flags
+cannot recall already-sent requests or instantly change an in-flight old Worker's
+environment. Allow execution to converge and verify the affected JUDGE records.
+Do not switch to legacy mode as a stop mechanism. Production changes require the
+agreed approval process.
+
 ## Local development
 
 From this directory, use Node.js 24 from `../.nvmrc` (`nvm use`) and npm:

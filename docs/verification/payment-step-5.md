@@ -157,3 +157,12 @@ TailによるCronイベントの捕捉はできなかった。
 
 支払済み・実AI処理中の削除や遅延Webhookとの競合はローカル自動テストの確認範囲で、
 Sandboxのウォレット決済を伴う追加確認は未実施。本番のバックアップ設定確認・復元手順の実証も残る。
+
+
+## 外部AI送信停止・再開（2026-11-30）
+
+秘密鍵を削除せずTypeSafe AI・OpenAIを個別に止めるWorker変数を追加した。
+Node.js v24.22.3でWorker 59件・フロントエンド20件のテストが成功。
+TypeSafe停止中の外部呼び出しなし、支払・入力維持、同じJUDGEの明示再試行、
+OpenAI停止中のコメントなし結果提供と解除後の呼び出しをローカルで確認した。
+Chrome・Google PayのSandbox決済1件で、両AI送信停止中の既存決済からretryableへの遷移、入力・支払記録の維持、停止解除後の同じJUDGEでの明示再試行とcompletedを確認した。利用者がRESULTとHISTORYの同じJUDGE IDを確認した。新規作成は停止中503（purchases_paused）。検証後は両AI・新規購入の停止値をfalseへ戻した。OpenAI単独停止の分岐はローカルテストの確認範囲。

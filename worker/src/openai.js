@@ -22,6 +22,7 @@ export const explanationSchema = {
 // Failure of this optional step must never discard a successful Jev judgment.
 export async function generateExplanation(input, jev, env, signal = AbortSignal.timeout(30000)) {
   const unavailable = { status: 'unavailable' };
+  if (env.OPENAI_REQUESTS_PAUSED === 'true') return unavailable;
   if (typeof env.OPENAI_API_KEY !== 'string' || !env.OPENAI_API_KEY.trim()) return unavailable;
   try {
     const answers = Object.fromEntries(Object.keys(questions).map(id => {
