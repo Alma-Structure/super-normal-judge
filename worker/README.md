@@ -315,9 +315,11 @@ to prevent accidental recreation of the former deployment.
 
 Use the private deployment checkout's `deploy-sandbox.sh` for Sandbox.
 Production uses a separate private configuration, dedicated D1 and Secrets.
-The private `deploy-production-preparation.sh` deploys only the closed preparation
-configuration: no routes, workers.dev, preview URLs or Cron; purchases and both
-AI providers paused. Production credentials and public access are separate steps.
+The private `deploy-production-preparation.sh` supports closed preparation and
+restricted-host preparation. The latter requires an explicitly selected mode and
+a verified hostname Access application. Both modes disable workers.dev, preview
+URLs and Cron, and pause purchases and both AI providers. Production credentials
+and general public access are separate steps.
 See the [production checklist](../docs/verification/payment-step-5.md#本番接続と公開順).
 
 The following verification notes describe the retired free deployment.
