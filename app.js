@@ -73,10 +73,10 @@ function renderInput(input = {}, error = '', status = '') {
       </div>
       <form id="judge-form" class="form-grid">
         <div class="field full"><label for="vehicle">車両 *</label><input id="vehicle" name="vehicle" required placeholder="スズキ スイフトスポーツ ZC33S"></div>
-        <div class="field full"><label for="usage">主な用途 *</label><input id="usage" name="usage" required placeholder="普段乗り、ドライブ、たまにオートテスト"></div>
+        <div class="field full"><label for="usage">主な用途 *</label><input id="usage" name="usage" required placeholder="平日は通勤・買い物、週末はドライブ・ワインディング"></div>
         <div class="field"><label for="part">付けたいパーツ *</label><input id="part" name="part" required placeholder="感度MAX"></div>
-        <div class="field"><label for="partDescription">パーツの説明 *</label><textarea id="partDescription" name="partDescription" required placeholder="どんなパーツですか？ 仕様や特徴を教えてください。"></textarea></div>
-        <div class="field full"><label for="intent">なぜ付けたい？ *</label><textarea id="intent" name="intent" required placeholder="ブリッピング時などのアクセル応答を改善したい。パワーアップは求めていない。"></textarea></div>
+        <div class="field"><label for="partDescription">パーツの説明 *</label><textarea id="partDescription" name="partDescription" required placeholder="発進・低速加速時のスロットル応答を改善。ペダル信号の補正ではなく、スロットルモーターの作動速度を制御するタイプ。"></textarea></div>
+        <div class="field full"><label for="intent">なぜ付けたい？ *</label><textarea id="intent" name="intent" required placeholder="発進時やブリッピング時などのアクセル応答を改善したい。パワーアップは求めていない。"></textarea></div>
         <p class="form-note">入力内容は判定のためTypeSafe AIへ、入力内容と判定結果はコメント生成のためOpenAIへ送信されます。このアプリの判定履歴は、ご利用のブラウザ内に保存されます。</p>
         ${status ? `<p class="form-note" role="status">${escapeHtml(status)}</p>` : ''}
         ${error ? `<p class="form-error" role="alert" tabindex="-1">${escapeHtml(error)}</p>` : ''}
