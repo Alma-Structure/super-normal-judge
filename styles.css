@@ -132,6 +132,10 @@ a.wordmark { color: inherit; text-decoration: none; }
 .result-judge-id code { overflow-wrap: anywhere; }
 .result-judge-id button { min-height: 32px; padding: 0 8px; border: 0; background: transparent; color: inherit; text-decoration: underline; cursor: pointer; }
 
+.judgment-retry h1 { font-size: clamp(26px, 4vw, 48px); line-height: 1.25; letter-spacing: -.03em; text-wrap: balance; }
+.judgment-retry-id { margin-top: 20px; }
+.judgment-retry-id code { overflow-wrap: anywhere; }
+
 .section-head { display: flex; justify-content: space-between; align-items: end; gap: 20px; margin-bottom: 36px; }
 .section-head h1 { margin: 0; }
 .local-note { max-width: 280px; color: var(--muted); font-size: 12px; line-height: 1.6; text-align: right; }

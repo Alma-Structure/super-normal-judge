@@ -488,10 +488,10 @@ async function renderJudgment(record, data) {
     renderJudging('100円の支払いを確認しました。判定を開始しています…');
     await runJudgment(record, 'paid');
   } else if (data.status === 'retryable') {
-    app.innerHTML = `<section class="screen"><h1>判定を完了できませんでした</h1>
+    app.innerHTML = `<section class="screen judgment-retry"><h1>判定を完了できませんでした</h1>
       <p>同じ入力で追加料金なしで再試行できます。</p>
       <button class="primary" id="retry-judge">RETRY JUDGE</button>
-      <p>JUDGE ID <code>${escapeHtml(record.judge_id)}</code></p>
+      <p class="judgment-retry-id form-note">JUDGE ID <code>${escapeHtml(record.judge_id)}</code></p>
     </section>`;
     document.querySelector('#retry-judge').addEventListener('click', () => {
       renderJudging('判定を開始しています…');

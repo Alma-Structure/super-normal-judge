@@ -46,7 +46,7 @@ test('deployment assets contain only the allowlisted files and accept separate l
   assert.equal(config.assets.directory, './dist/assets');
   assert.deepEqual(config.assets.run_worker_first, ['/api/*']);
   assert.equal(config.assets.not_found_handling, 'none');
-  assert.equal(config.workers_dev, true);
+  assert.equal(config.workers_dev, false);
   assert.equal(config.preview_urls, false);
   assert.deepEqual(config.vars, { PAYMENT_MODE: 'legacy' });
   assert.equal(config.routes, undefined);
