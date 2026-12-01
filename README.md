@@ -12,9 +12,11 @@ The idea is to consider the context: which car, which part, how the car is used,
 
 The Cloudflare Worker generates optional OpenAI comments after Jev evaluation. The screenshots below are from the earlier mock prototype, not current live assessments or recommendations about the products shown. Live result labels use the rounded percentage: 80–100 SUPER NORMAL, 60–79 BORDERLINE, and 0–59 NOT SUPER NORMAL, with the original green, orange, and red colors. The same labels appear in history without rewriting stored data.
 
-![SUPER NORMAL mock result with a score of 87 percent](docs/screenshots/screenshot-judge-super-normal.png)
+![SUPER NORMAL mock result with a score of 84 percent](docs/screenshots/screenshot-judge-super-normal.png)
 
-![NOT SUPER NORMAL mock result with a score of 29 percent](docs/screenshots/screenshot-judge-not-super-normal.png)
+![BORDERLINE mock result with a score of 66 percent](docs/screenshots/screenshot-judge-borderline.png)
+
+![NOT SUPER NORMAL mock result with a score of 53 percent](docs/screenshots/screenshot-judge-not-super-normal.png)
 
 ## Features
 
