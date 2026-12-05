@@ -23,4 +23,6 @@ Responses APIのユーザーメッセージの `content` に、次の構造をJS
 - `input` にJevの `state` と同じ5キーと値を入れる。
 - `jev` に `model`、4軸の `answers`、確定済みの `super_normal_score` を入れる。
 
-`instructions` で、判定コメントには `input` と `jev.answers` を参照し、入力情報についての注意では `input.partDescription` を `input.intent` に照らして確認するよう明示する。出力はStructured Outputsの `comment` と `input_assessment` とし、`store: false` を指定する。
+`instructions` で、判定コメントには `input` と `jev.answers` を参照し、入力情報についての注意では `input.partDescription` を `input.intent` に照らして確認するよう明示する。広告的・主観的な表現や、入力内に裏付けが示されていない効能の主張を確認する。装着意図に具体的な使用場面が複数ある場合は、製品説明で各場面の効果が確認できるかを個別に見て、判断に重要な情報が不足していれば、どの場面について何が確認できないかを示す。
+
+出力はStructured Outputsの `comment` と `input_assessment` とし、`store: false` を指定する。
