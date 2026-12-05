@@ -86,8 +86,8 @@ both the UI and API at `http://127.0.0.1:8787`. The existing two-terminal workfl
 above is still supported. The default Wrangler configuration runs the legacy
 free flow. For the paid flow, use the [Stripe Sandbox instructions](worker/README.md#verify-against-stripe-sandbox)
 and see the [production preparation checklist](docs/verification/payment-step-5.md#本番接続と公開順).
-The [direct deployment commands](worker/README.md#direct-deployment-to-workersdev)
-apply to the legacy configuration.
+For deployment, use the [Sandbox and production procedures](worker/README.md#deployment-targets)
+and the corresponding private runbook.
 
 Valid `POST /api/judge` requests are limited by Cloudflare's Workers Rate Limiting
 binding to five attempts per 60 seconds per client IP (`CF-Connecting-IP`). A 429

@@ -273,6 +273,9 @@ to the ignored `dist/assets/` directory, preserving their existing URLs:
 - `judge-api.mjs`
 - `styles.css`
 - `assets/super-normal.svg`
+- `assets/og-image.png` (1200 × 630)
+- `assets/favicon.ico` (16 × 16 and 32 × 32)
+- `assets/apple-touch-icon.png` (180 × 180)
 
 The repository, local secrets, tests, documentation, and Worker source are never
 included in public assets. `/api/*` always runs the Worker first; unmatched paths
@@ -306,9 +309,18 @@ Leave the variable unset for the production build. The rule sends
 The rule controls search indexing and link following, while the URLs remain
 accessible to visitors.
 
-Set `SNJ_PUBLIC_HOST` to the production hostname before building so the
-homepage's Open Graph image uses an absolute HTTPS URL. Sandbox builds use
-`SNJ_SANDBOX_HOST` for the image URL.
+For a production build, set `SNJ_PUBLIC_HOST` to the hostname the site serves,
+without a scheme, port, or path (for example, `judge.example.com`). The build
+sets `og:image` to `https://judge.example.com/assets/og-image.png`. On Sandbox,
+the deploy script supplies `SNJ_SANDBOX_HOST`, which takes precedence if both
+variables are set. With neither variable set, the local build retains
+`/assets/og-image.png`.
+
+After deployment, check that the homepage's `og:image` points to the deployed
+hostname and that all three image URLs return the expected image types. Use an
+authenticated browser for Sandbox. For a public production site, check the
+homepage and image URLs without an authenticated session so that social
+preview crawlers can reach the page and its Open Graph image.
 
 ## Deployment targets
 
@@ -321,11 +333,10 @@ to prevent accidental recreation of the former deployment.
 
 Use the private deployment checkout's `deploy-sandbox.sh` for Sandbox.
 Production uses a separate private configuration, dedicated D1 and Secrets.
-The private `deploy-production-preparation.sh` supports closed preparation and
-restricted-host preparation. The latter requires an explicitly selected mode and
-a verified hostname Access application. Both modes disable workers.dev, preview
-URLs and Cron, and pause purchases and both AI providers. Production credentials
-and general public access are separate steps.
+Follow the private production runbook to select the mode in
+`deploy-production-preparation.sh` that matches the intended production state.
+The preparation modes pause purchases and both AI providers. The launch mode
+enables them. Cloudflare Access is managed independently.
 See the [production checklist](../docs/verification/payment-step-5.md#本番接続と公開順).
 
 The following verification notes describe the retired free deployment.
