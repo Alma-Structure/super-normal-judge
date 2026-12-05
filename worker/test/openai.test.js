@@ -8,7 +8,7 @@ import { mapJevResult } from '../../judge-api.mjs';
 
 const input = { vehicle: '車', usage: '普段乗り', part: '部品', partDescription: '説明', intent: '意図' };
 const env = { TYPESAFE_API_KEY: 'jev-test', OPENAI_API_KEY: 'openai-test', JUDGE_RATE_LIMITER: { limit: async () => ({ success: true }) } };
-const jev = { model: 'jev-1.13.0', answers: Object.fromEntries(Object.keys(questions).map((id, i) =>
+const jev = { model: 'jev-1.14.0', answers: Object.fromEntries(Object.keys(questions).map((id, i) =>
   [id, { type: 'score', score: [2.82, 2.33, 2.57, 2.38][i], confidence: 0.8, probabilities: {}, legend: {} }])), usage: {} };
 const comment = { comment: '用途と評価結果が整合しています。', input_assessment: { has_caution: true, note: '効果の裏付けは示されていません。' } };
 const completed = (result = comment) => ({ status: 'completed', output: [
@@ -22,6 +22,7 @@ test('Jev completes first; exact model, effort, prompt, schema and isolated data
     calls.push(url);
     if (calls.length === 1) {
       assert.equal(url, 'https://api.typesafe.ai/v1/systemone');
+      assert.deepEqual(JSON.parse(options.body).state, input);
       return Response.json(jev);
     }
     assert.equal(url, 'https://api.openai.com/v1/responses');

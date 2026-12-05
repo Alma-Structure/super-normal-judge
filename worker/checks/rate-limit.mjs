@@ -29,7 +29,7 @@ const input = { vehicle: '車', usage: '用途', part: '部品', partDescription
 const upstream = mock.method(globalThis, 'fetch', async url => {
   if (url === 'https://api.typesafe.ai/v1/systemone') {
     calls.jev++;
-    return Response.json({ model: 'jev-1.13.0', answers: Object.fromEntries(Object.keys(questions)
+    return Response.json({ model: 'jev-1.14.0', answers: Object.fromEntries(Object.keys(questions)
       .map(id => [id, { type: 'score', score: 2 }])) });
   }
   assert.equal(url, 'https://api.openai.com/v1/responses');

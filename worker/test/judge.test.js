@@ -10,8 +10,8 @@ const request = (body = input) => new Request('http://localhost/api/judge', {
   method: 'POST', headers: { 'CF-Connecting-IP': '192.0.2.1' }, body: JSON.stringify(body)
 });
 
-test('State preserves exact labels, spacing and values', () => {
-  assert.equal(buildState(input), '車両：\n車\n\n主な用途：\n普段乗り\n\n装着を検討しているパーツ：\nパーツ\n\n製品について：\n説明\n\n装着意図：\n意図');
+test('State contains exactly the five form fields with their original values', () => {
+  assert.deepEqual(buildState({ ...input, extra: 'ignored' }), input);
   assert.deepEqual(Object.keys(questions), ['original_character', 'daily_usability', 'performance_balance', 'overall_integration']);
 });
 
@@ -35,14 +35,14 @@ test('invalid input and routes never call upstream', async () => {
 });
 
 test('sends approved payload and passes JSON through', async () => {
-  const data = { model: 'jev-1.13.0', answers: Object.fromEntries(Object.keys(questions).map(id =>
+  const data = { model: 'jev-1.14.0', answers: Object.fromEntries(Object.keys(questions).map(id =>
     [id, { type: 'score', score: 2, confidence: 0.9, probabilities: { 2: 0.9 }, legend: { 2: 'criterion' } }])), usage: { test: true } };
   const upstream = mock.method(globalThis, 'fetch', async (url, options) => {
     assert.equal(url, 'https://api.typesafe.ai/v1/systemone');
     assert.equal(options.method, 'POST');
     assert.equal(options.headers.Authorization, `Bearer ${env.TYPESAFE_API_KEY}`);
     assert.equal(options.redirect, 'manual');
-    assert.deepEqual(JSON.parse(options.body), { state: buildState(input), model: 'jev-1.13.0', questions });
+    assert.deepEqual(JSON.parse(options.body), { state: input, model: 'jev-1.14.0', questions });
     return Response.json(data);
   });
   try {

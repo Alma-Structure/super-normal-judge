@@ -211,7 +211,8 @@ test('concurrent paid starts execute Jev once, save before OpenAI and replay com
     const path = new URL(url).pathname;
     if (path === '/v1/systemone') {
       jevCalls++;
-      assert.match(JSON.parse(options.body).state, /装着意図：\nintent/);
+      const { request_id, resume_token, ...formInput } = f.input;
+      assert.deepEqual(JSON.parse(options.body).state, formInput);
       return new Promise(resolve => { releaseJev = resolve; });
     }
     assert.equal(path, '/v1/responses');
@@ -275,7 +276,8 @@ test('a failed Jev response needs explicit retry and an OpenAI failure leaves a 
   let jevCalls = 0;
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     if (new URL(url).pathname === '/v1/responses') return Response.json({}, { status: 503 });
-    assert.match(JSON.parse(options.body).state, /装着意図：\nintent/);
+    const { request_id, resume_token, ...formInput } = f.input;
+    assert.deepEqual(JSON.parse(options.body).state, formInput);
     return Response.json({ answers: ++jevCalls === 1 ? {} : answers });
   });
   assert.equal((await call(base + '/run', { body: { expected_status: 'paid' } })).status, 202);

@@ -438,6 +438,8 @@ APIアクセス時とCronは同じ復旧条件を用いる。現在も `processi
 
 # 10. OpenAI Comment Generation
 
+v0.2で変更した送信形式とコメント用プロンプトは、[JUDGE API送信仕様 v0.2](judge-payload-v0.2.md) を参照。
+
 ## 10.1 Jev判定とスコア
 
 - Jevモデルは `jev-1.13.0` とし、`POST /v1/systemone` を使用する。

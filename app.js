@@ -66,7 +66,7 @@ function renderInput(input = {}, error = '', status = '') {
   app.innerHTML = `
     <section class="screen input-layout">
       <div class="intro-lockup">
-        <p class="eyebrow">Modification compatibility check / v0.1</p>
+        <p class="eyebrow">Modification compatibility check / v0.2</p>
         <h1>IS IT<br>SUPER<br>NORMAL?</h1>
         <p class="lead">その変更は、車本来の性格やバランスを保っているか。車、用途、パーツ、そして意図から判定します。</p>
         ${carSvg()}

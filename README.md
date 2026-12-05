@@ -102,13 +102,17 @@ In the legacy flow, `judgeModification(input)` in `judge-api.mjs` sends the five
 
 Each factor retains `rawScore` (0–3) separately from its rounded display `score` (0–100). The overall percentage is `Math.round(sum(rawScore) / 12 * 100)`, computed before rounding the factors. All four axes have equal weight; confidence does not affect the calculation. No mock fallback is used. Verdict labels are assigned from the rounded percentage in the UI, without changing scores. The same formula provides the confirmed percentage to OpenAI; OpenAI does not supply or modify any score.
 
-## Legacy API judgment comments
+## v0.2 judgment payloads and comments
+
+The paid and legacy flows send the same five form fields to Jev as a JSON
+object in `state`: `vehicle`, `usage`, `part`, `partDescription`, and `intent`.
+See the [v0.2 payload specification](docs/specs/judge-payload-v0.2.md).
 
 The Worker uses the Responses API with `gpt-6-luna`, `reasoning.effort: "low"`,
-and strict JSON Schema via `text.format`. The approved prompt in
-`worker/src/openai-prompt.js` is sent unchanged as `instructions`; the five
-original input fields, four Jev answers and percentage are separate user-message
-data. No hosted tools or external searches are enabled. `store: false` is set.
+and strict JSON Schema via `text.format`. The prompt in
+`worker/src/openai-prompt.js` is sent as `instructions` and identifies the JSON
+keys to read. The user message contains JSON text with the five original fields
+under `input` and the Jev model, four answers, and percentage under `jev`. No hosted tools or external searches are enabled. `store: false` is set.
 
 Successful `explanation` data contains `status: "completed"`, `comment`, and
 `input_assessment: { has_caution, note }`. Only a true `has_caution` displays the

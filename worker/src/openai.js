@@ -1,3 +1,4 @@
+import { buildState } from './jev.js';
 import { openaiPrompt } from './openai-prompt.js';
 import { questions } from './questions.js';
 
@@ -36,7 +37,6 @@ export async function generateExplanation(input, jev, env, signal = AbortSignal.
     // Same Phase 2 formula, solely to provide the already determined percentage
     // to OpenAI. OpenAI never supplies a score and cannot replace Jev's values.
     const superNormalScore = Math.round(Object.values(answers).reduce((sum, answer) => sum + answer.score, 0) / 12 * 100);
-    const { vehicle, usage, part, partDescription, intent } = input;
     const response = await fetch('https://api.openai.com/v1/responses', {
       method: 'POST',
       headers: { Authorization: `Bearer ${env.OPENAI_API_KEY}`, 'Content-Type': 'application/json' },
@@ -45,7 +45,7 @@ export async function generateExplanation(input, jev, env, signal = AbortSignal.
         reasoning: { effort: 'low' },
         instructions: openaiPrompt,
         input: [{ role: 'user', content: JSON.stringify({
-          input: { vehicle, usage, part, partDescription, intent },
+          input: buildState(input),
           jev: { model: jev.model, answers, super_normal_score: superNormalScore }
         }) }],
         text: { format: { type: 'json_schema', name: 'judgment_explanation', strict: true, schema: explanationSchema } },

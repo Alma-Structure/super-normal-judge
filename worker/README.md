@@ -82,8 +82,9 @@ with `Allow: POST`. Known frontend assets are served directly; unknown paths
 ## Legacy API and shared judgment logic
 
 The Worker calls `https://api.typesafe.ai/v1/systemone` with standard `fetch`, Bearer
-authentication, model `jev-1.13.0`, the approved plaintext State, and the four
-fixed Questions in `src/questions.js`. Legacy `POST /api/judge` preserves successful Jev fields,
+authentication, model `jev-1.14.0`, a JSON object containing the five form fields
+in `state`, and the four fixed questions in `src/questions.js`. See the
+[v0.2 payload specification](../docs/specs/judge-payload-v0.2.md). Legacy `POST /api/judge` preserves successful Jev fields,
 with an additional `explanation` object. Missing Jev key returns `500`; Jev upstream
 HTTP/network/JSON failures return `502`; a 30-second timeout returns `504`.
 Upstream error bodies, headers and exception details are not exposed or logged.
@@ -94,8 +95,9 @@ See the [root README](../README.md) for startup instructions.
 `src/openai.js` uses `gpt-6-luna`, reasoning effort `low`, and strict Structured
 Outputs (`text.format`, `json_schema`) with `comment` and
 `input_assessment: { has_caution, note }`, all required and no extra properties.
-The user-approved prompt is preserved in `src/openai-prompt.js`. Original inputs
-and confirmed Jev results are sent separately from these instructions.
+The v0.2 prompt in `src/openai-prompt.js` identifies the JSON keys in the user
+message. The five original fields are under `input`, and the confirmed results
+are under `jev`.
 No tools are provided, and `store: false` is used.
 
 For legacy `POST /api/judge`, OpenAI failure (including missing key, 30-second timeout, refusal or invalid output)
