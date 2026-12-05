@@ -12,9 +12,14 @@ test('deployment assets contain only the allowlisted files and accept separate l
   const env = { ...process.env };
   delete env.SNJ_LEGAL_DIR;
   delete env.SNJ_SANDBOX_HOST;
+  delete env.SNJ_PUBLIC_HOST;
   execFileSync(process.execPath, [build], { env });
   const output = new URL('worker/dist/assets/', root);
-  const expected = ['app.js', 'assets/super-normal.svg', 'commercial-disclosure.html', 'index.html', 'judge-api.mjs', 'privacy.html', 'styles.css', 'terms.html'];
+  const expected = [
+    'app.js', 'assets/apple-touch-icon.png', 'assets/favicon.ico', 'assets/og-image.png',
+    'assets/super-normal.svg', 'commercial-disclosure.html', 'index.html', 'judge-api.mjs',
+    'privacy.html', 'styles.css', 'terms.html'
+  ];
   const entries = await readdir(output, { recursive: true, withFileTypes: true });
   const files = entries.filter(entry => entry.isFile()).map(entry =>
     relative(fileURLToPath(output), join(entry.parentPath, entry.name)).replaceAll('\\', '/'));
@@ -36,11 +41,15 @@ test('deployment assets contain only the allowlisted files and accept separate l
   });
   assert.equal(await readFile(new URL('_headers', output), 'utf8'),
     'https://judge-sandbox.example.com/*\n  X-Robots-Tag: noindex, nofollow\n');
+  assert.match(await readFile(new URL('index.html', output), 'utf8'),
+    /property="og:image" content="https:\/\/judge-sandbox\.example\.com\/assets\/og-image\.png"/);
   assert.equal(await readFile(new URL('privacy.html', output), 'utf8'), policy);
   assert.equal(await readFile(new URL('commercial-disclosure.html', output), 'utf8'), disclosure);
   assert.equal(await readFile(new URL('terms.html', output), 'utf8'), terms);
   await assert.rejects(readFile(new URL('operator-notes.txt', output)), { code: 'ENOENT' });
-  execFileSync(process.execPath, [build], { env });
+  execFileSync(process.execPath, [build], { env: { ...env, SNJ_PUBLIC_HOST: 'judge.example.com' } });
+  assert.match(await readFile(new URL('index.html', output), 'utf8'),
+    /property="og:image" content="https:\/\/judge\.example\.com\/assets\/og-image\.png"/);
   await assert.rejects(readFile(new URL('_headers', output)), { code: 'ENOENT' });
   const config = JSON.parse(await readFile(new URL('worker/wrangler.jsonc', root), 'utf8'));
   assert.equal(config.assets.directory, './dist/assets');

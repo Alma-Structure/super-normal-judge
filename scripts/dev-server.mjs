@@ -16,7 +16,10 @@ const files = new Map([
   ['/app.js', ['app.js', 'text/javascript']],
   ['/judge-api.mjs', ['judge-api.mjs', 'text/javascript']],
   ['/styles.css', ['styles.css', 'text/css']],
-  ['/assets/super-normal.svg', ['assets/super-normal.svg', 'image/svg+xml']]
+  ['/assets/super-normal.svg', ['assets/super-normal.svg', 'image/svg+xml']],
+  ['/assets/og-image.png', ['assets/og-image.png', 'image/png']],
+  ['/assets/favicon.ico', ['assets/favicon.ico', 'image/vnd.microsoft.icon']],
+  ['/assets/apple-touch-icon.png', ['assets/apple-touch-icon.png', 'image/png']]
 ]);
 
 createServer(async (request, response) => {
@@ -55,7 +58,7 @@ createServer(async (request, response) => {
   }
   try {
     const content = await readFile(new URL(file[0], root));
-    response.writeHead(200, { 'Content-Type': `${file[1]}; charset=utf-8` });
+    response.writeHead(200, { 'Content-Type': file[1].startsWith('image/') ? file[1] : `${file[1]}; charset=utf-8` });
     response.end(request.method === 'HEAD' ? undefined : content);
   } catch {
     response.writeHead(500); response.end('Local file unavailable');

@@ -306,6 +306,10 @@ Leave the variable unset for the production build. The rule sends
 The rule controls search indexing and link following, while the URLs remain
 accessible to visitors.
 
+Set `SNJ_PUBLIC_HOST` to the production hostname before building so the
+homepage's Open Graph image uses an absolute HTTPS URL. Sandbox builds use
+`SNJ_SANDBOX_HOST` for the image URL.
+
 ## Deployment targets
 
 The former free Worker was retired on 2026-11-30. The default configuration

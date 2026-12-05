@@ -1,15 +1,22 @@
-import { copyFile, lstat, mkdir, rm, writeFile } from 'node:fs/promises';
+import { copyFile, lstat, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 const root = new URL('../', import.meta.url);
 const output = new URL('worker/dist/assets/', root);
 const legalPages = ['privacy.html', 'commercial-disclosure.html', 'terms.html'];
-const files = ['index.html', ...legalPages, 'app.js', 'judge-api.mjs', 'styles.css', 'assets/super-normal.svg'];
+const files = [
+  'index.html', ...legalPages, 'app.js', 'judge-api.mjs', 'styles.css',
+  'assets/super-normal.svg', 'assets/og-image.png', 'assets/favicon.ico', 'assets/apple-touch-icon.png'
+];
 const legalDirectory = process.env.SNJ_LEGAL_DIR;
 const sandboxHost = process.env.SNJ_SANDBOX_HOST;
-if (sandboxHost && !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(sandboxHost)) {
-  throw new Error('SNJ_SANDBOX_HOST must be a hostname without a scheme, port, or path');
+const publicHost = process.env.SNJ_PUBLIC_HOST;
+for (const [name, host] of [['SNJ_SANDBOX_HOST', sandboxHost], ['SNJ_PUBLIC_HOST', publicHost]]) {
+  if (host && !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(host)) {
+    throw new Error(`${name} must be a hostname without a scheme, port, or path`);
+  }
 }
+const assetHost = sandboxHost || publicHost;
 const sources = files.map(file => [
   file,
   legalDirectory && legalPages.includes(file) ? join(legalDirectory, file) : new URL(file, root)
@@ -34,7 +41,16 @@ for (const directory of ['assets/', 'worker/dist/', 'worker/dist/assets/']) {
 await rm(output, { recursive: true, force: true });
 await mkdir(new URL('assets/', output), { recursive: true });
 for (const [file, source] of sources) {
-  await copyFile(source, new URL(file, output));
+  const destination = new URL(file, output);
+  if (file === 'index.html' && assetHost) {
+    const html = await readFile(source, 'utf8');
+    await writeFile(destination, html.replace(
+      'property="og:image" content="/assets/og-image.png"',
+      `property="og:image" content="https://${assetHost}/assets/og-image.png"`
+    ));
+  } else {
+    await copyFile(source, destination);
+  }
 }
 if (sandboxHost) {
   await writeFile(new URL('_headers', output), `https://${sandboxHost}/*\n  X-Robots-Tag: noindex, nofollow\n`);
