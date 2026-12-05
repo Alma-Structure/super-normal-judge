@@ -318,9 +318,11 @@ variables are set. With neither variable set, the local build retains
 
 After deployment, check that the homepage's `og:image` points to the deployed
 hostname and that all three image URLs return the expected image types. Use an
-authenticated browser for Sandbox. For a public production site, check the
-homepage and image URLs without an authenticated session so that social
-preview crawlers can reach the page and its Open Graph image.
+browser authenticated through Cloudflare Access for Sandbox. Enter an approved
+email address on the Access sign-in page and use the One-time PIN sent to that
+address. For a public production site, check the homepage and image URLs
+without an authenticated session so that social preview crawlers can reach
+the page and its Open Graph image.
 
 ## Deployment targets
 
