@@ -18,7 +18,7 @@ test('deployment assets contain only the allowlisted files and accept separate l
   const expected = [
     'app.js', 'assets/apple-touch-icon.png', 'assets/favicon.ico', 'assets/og-image.png',
     'assets/super-normal.svg', 'commercial-disclosure.html', 'index.html', 'judge-api.mjs',
-    'privacy.html', 'styles.css', 'terms.html'
+    'news.html', 'privacy.html', 'styles.css', 'terms.html'
   ];
   const entries = await readdir(output, { recursive: true, withFileTypes: true });
   const files = entries.filter(entry => entry.isFile()).map(entry =>

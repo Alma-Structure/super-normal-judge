@@ -269,6 +269,7 @@ to the ignored `dist/assets/` directory, preserving their existing URLs:
 - `privacy.html`
 - `commercial-disclosure.html`
 - `terms.html`
+- `news.html`
 - `app.js`
 - `judge-api.mjs`
 - `styles.css`

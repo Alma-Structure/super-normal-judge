@@ -5,7 +5,7 @@ const root = new URL('../', import.meta.url);
 const output = new URL('worker/dist/assets/', root);
 const legalPages = ['privacy.html', 'commercial-disclosure.html', 'terms.html'];
 const files = [
-  'index.html', ...legalPages, 'app.js', 'judge-api.mjs', 'styles.css',
+  'index.html', 'news.html', ...legalPages, 'app.js', 'judge-api.mjs', 'styles.css',
   'assets/super-normal.svg', 'assets/og-image.png', 'assets/favicon.ico', 'assets/apple-touch-icon.png'
 ];
 const legalDirectory = process.env.SNJ_LEGAL_DIR;

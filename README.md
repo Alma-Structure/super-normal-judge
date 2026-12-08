@@ -74,6 +74,12 @@ node scripts/dev-server.mjs
 
 Open [http://127.0.0.1:4173](http://127.0.0.1:4173). This dependency-free local server serves only an explicit list of UI files and proxies allowlisted routes, including `/api/judge` and the payment test APIs, to `http://127.0.0.1:8787`. The browser uses a relative API URL; no CORS changes are required. The Worker origin is configured only in `scripts/dev-server.mjs`. Do not serve the entire repository with a generic static server: it contains local secrets in `worker/.dev.vars`. Real judgments send inputs to TypeSafe AI and may incur API usage charges.
 
+## お知らせの掲載
+
+- お知らせは `news.html` の1ページにまとめ、新しいものを先頭に追加する。
+- フッターには、法令関連3ページのリンクの前に「お知らせ」へのリンクを常設する。
+- トップページ本文で告知する場合は、ヘッダーと「Modification compatibility check / v0.2」の間に、告知の見出しを使ったお知らせページへのリンクを置く。リンクは1行で表示し、幅に収まらない場合は折り返さず末尾を「…」で省略する。
+
 ## Cloudflare Workers deployment
 
 A Cloudflare Worker lives in [`worker/`](worker/README.md), with its own development
