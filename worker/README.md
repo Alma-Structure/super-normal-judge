@@ -317,6 +317,11 @@ the deploy script supplies `SNJ_SANDBOX_HOST`, which takes precedence if both
 variables are set. With neither variable set, the local build retains
 `/assets/og-image.png`.
 
+When only `SNJ_PUBLIC_HOST` is set, the build also generates `/sitemap.xml`
+with absolute URLs for the homepage, news and the three legal pages.
+It generates `/robots.txt` with the sitemap URL and a crawler exclusion for
+`/api/`. Cloudflare may prepend its managed rules to the deployed file.
+
 After deployment, check that the homepage's `og:image` points to the deployed
 hostname and that all three image URLs return the expected image types. Use an
 browser authenticated through Cloudflare Access for Sandbox. Enter an approved

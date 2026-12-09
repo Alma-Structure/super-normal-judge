@@ -37,7 +37,10 @@ test('deployment assets contain only the allowlisted files and accept separate l
   await writeFile(join(legalDirectory, 'terms.html'), terms);
   await writeFile(join(legalDirectory, 'operator-notes.txt'), 'Private operator notes');
   execFileSync(process.execPath, [build], {
-    env: { ...env, SNJ_LEGAL_DIR: legalDirectory, SNJ_SANDBOX_HOST: 'judge-sandbox.example.com' }
+    env: {
+      ...env, SNJ_LEGAL_DIR: legalDirectory, SNJ_SANDBOX_HOST: 'judge-sandbox.example.com',
+      SNJ_PUBLIC_HOST: 'judge.example.com'
+    }
   });
   assert.equal(await readFile(new URL('_headers', output), 'utf8'),
     'https://judge-sandbox.example.com/*\n  X-Robots-Tag: noindex, nofollow\n');
@@ -47,10 +50,23 @@ test('deployment assets contain only the allowlisted files and accept separate l
   assert.equal(await readFile(new URL('commercial-disclosure.html', output), 'utf8'), disclosure);
   assert.equal(await readFile(new URL('terms.html', output), 'utf8'), terms);
   await assert.rejects(readFile(new URL('operator-notes.txt', output)), { code: 'ENOENT' });
+  await assert.rejects(readFile(new URL('sitemap.xml', output)), { code: 'ENOENT' });
+  await assert.rejects(readFile(new URL('robots.txt', output)), { code: 'ENOENT' });
   execFileSync(process.execPath, [build], { env: { ...env, SNJ_PUBLIC_HOST: 'judge.example.com' } });
   assert.match(await readFile(new URL('index.html', output), 'utf8'),
     /property="og:image" content="https:\/\/judge\.example\.com\/assets\/og-image\.png"/);
   await assert.rejects(readFile(new URL('_headers', output)), { code: 'ENOENT' });
+  const sitemap = await readFile(new URL('sitemap.xml', output), 'utf8');
+  assert.match(sitemap, /<urlset xmlns="http:\/\/www\.sitemaps\.org\/schemas\/sitemap\/0\.9">/);
+  assert.deepEqual(Array.from(sitemap.matchAll(/<loc>([^<]+)<\/loc>/g), match => match[1]), [
+    'https://judge.example.com/',
+    'https://judge.example.com/news',
+    'https://judge.example.com/privacy',
+    'https://judge.example.com/commercial-disclosure',
+    'https://judge.example.com/terms'
+  ]);
+  assert.equal(await readFile(new URL('robots.txt', output), 'utf8'),
+    'User-agent: *\nDisallow: /api/\n\nSitemap: https://judge.example.com/sitemap.xml\n');
   const config = JSON.parse(await readFile(new URL('worker/wrangler.jsonc', root), 'utf8'));
   assert.equal(config.assets.directory, './dist/assets');
   assert.deepEqual(config.assets.run_worker_first, ['/api/*']);

@@ -54,5 +54,18 @@ for (const [file, source] of sources) {
 }
 if (sandboxHost) {
   await writeFile(new URL('_headers', output), `https://${sandboxHost}/*\n  X-Robots-Tag: noindex, nofollow\n`);
+} else if (publicHost) {
+  const origin = `https://${publicHost}`;
+  const paths = ['/', '/news', ...legalPages.map(file => '/' + file.replace(/\.html$/, ''))];
+  const entries = paths.map(path => `  <url><loc>${origin}${path}</loc></url>`);
+  await writeFile(new URL('sitemap.xml', output), [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+    ...entries,
+    '</urlset>',
+    ''
+  ].join('\n'));
+  await writeFile(new URL('robots.txt', output),
+    `User-agent: *\nDisallow: /api/\n\nSitemap: ${origin}/sitemap.xml\n`);
 }
 console.log(`Prepared ${files.length} public frontend files in worker/dist/assets.`);
